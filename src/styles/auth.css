@@ -765,6 +765,13 @@
   line-height: 1.6;
 }
 
+/* Ошибки создания и разблокировки Vault. */
+.auth-message-error {
+  color: #ffc0c5;
+  background: rgba(237, 95, 110, .08);
+  border-color: rgba(237, 95, 110, .2);
+}
+
 .unlock-hint {
   display: flex;
   align-items: center;

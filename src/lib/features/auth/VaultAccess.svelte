@@ -1,33 +1,133 @@
-
 <script lang="ts">
     import PasswordInput from "$lib/components/ui/PasswordInput.svelte";
 
+    import {
+        createVault,
+        unlockVault
+    } from "$lib/services/commands";
+
+    import type {
+        VaultRuntimeStatusDto
+    } from "$lib/types/ipc";
+
     type AccessScreen = "welcome" | "create" | "unlock";
 
-    let { onPreview }: { onPreview: () => void } = $props();
+    let {
+        onPreview,
+        onAuthenticated
+    }: {
+        onPreview: () => void;
+        onAuthenticated: (status: VaultRuntimeStatusDto) => void | Promise<void>;
+    } = $props();
 
     let screen = $state<AccessScreen>("welcome");
     let message = $state("");
+    let isSubmitting = $state(false);
 
-    // Переключаем экраны без передачи секретных данных между компонентами.
-    function navigate(next: AccessScreen) {
+    // Переключаем экраны без сохранения введённых паролей в состоянии компонента.
+    function navigate(next: AccessScreen): void {
         screen = next;
         message = "";
     }
 
-    // Обрабатываем только демонстрационную отправку формы.
-    // Значения полей не читаются, не копируются в состояние и не сохраняются.
-    function handleDemoSubmit(event: SubmitEvent) {
+    // Создание Vault. Значения читаются из формы только непосредственно перед IPC.
+    async function handleCreateSubmit(event: SubmitEvent): Promise<void> {
         event.preventDefault();
-        
+
         const form = event.currentTarget;
-        
-        if (form instanceof HTMLFormElement) {
-            form.reset();
+
+        if (!(form instanceof HTMLFormElement) || isSubmitting) {
+            return;
         }
 
+        const formData = new FormData(form);
 
-        message = "Демонстрационный режим: введённые значения очищены. Подключение Backend ещё не выполнено.";
+        const masterPassword = formData.get("master-password");
+        const confirmPassword = formData.get("confirm-password");
+
+        if (
+            typeof masterPassword !== "string"
+            || typeof confirmPassword !== "string"
+        ) {
+            message = "Не удалось прочитать поля мастер-пароля.";
+
+            form.reset();
+
+            return;
+        }
+
+        if (masterPassword !== confirmPassword) {
+            message = "Мастер-пароли не совпадают.";
+
+            form.reset();
+
+            return;
+        }
+
+        isSubmitting = true;
+        message = "";
+
+        try {
+            const status = await createVault(
+                masterPassword,
+                confirmPassword
+            );
+
+            // Очищаем поля сразу после завершения IPC.
+            form.reset();
+
+            await onAuthenticated(status);
+        } catch (error: unknown) {
+            form.reset();
+
+            message = error instanceof Error
+                ? error.message
+                : "Не удалось создать хранилище.";
+        } finally {
+            isSubmitting = false;
+        }
+    }
+
+    // Разблокировка существующего Vault.
+    async function handleUnlockSubmit(event: SubmitEvent): Promise<void> {
+        event.preventDefault();
+
+        const form = event.currentTarget;
+
+        if (!(form instanceof HTMLFormElement) || isSubmitting) {
+            return;
+        }
+
+        const formData = new FormData(form);
+        const masterPassword = formData.get("unlock-password");
+
+        if (typeof masterPassword !== "string") {
+            message = "Введите мастер-пароль.";
+
+            form.reset();
+
+            return;
+        }
+
+        isSubmitting = true;
+        message = "";
+
+        try {
+            const status = await unlockVault(masterPassword);
+
+            // Не оставляем пароль в поле после успешной или неуспешной попытки.
+            form.reset();
+
+            await onAuthenticated(status);
+        } catch (error: unknown) {
+            form.reset();
+
+            message = error instanceof Error
+                ? error.message
+                : "Не удалось разблокировать хранилище.";
+        } finally {
+            isSubmitting = false;
+        }
     }
 </script>
 
@@ -236,39 +336,64 @@
             для получения ключа доступа к вашему хранилищу.
             </p>
 
-            <form class="auth-form" onsubmit={handleDemoSubmit}>
-            <PasswordInput id="master-password" name="master-password" label="Мастер-пароль" placeholder="Введите мастер-пароль" autocomplete="new-password" minLength={12} required/>
+            <form class="auth-form" onsubmit={handleCreateSubmit}>
+                <PasswordInput
+                    id="master-password"
+                    name="master-password"
+                    label="Мастер-пароль"
+                    placeholder="Введите мастер-пароль"
+                    autocomplete="new-password"
+                    minLength={12}
+                    required
+                />
 
-            <div class="auth-password-requirements">
-                <span>Минимальные требования</span>
-                <div><i></i> Не менее 12 символов</div>
-                <div><i></i> Используйте разные типы символов</div>
-                <div><i></i> Не используйте повторяющиеся пароли</div>
-            </div>
+                <div class="auth-password-requirements">
+                    <span>Рекомендации по мастер-паролю</span>
+                    <div><i></i> Не менее 12 символов</div>
+                    <div><i></i> Используйте уникальный пароль</div>
+                    <div><i></i> Не используйте пароль от других сервисов</div>
+                </div>
 
-            <PasswordInput id="confirm-password" name="confirm-password" label="Подтверждение мастер-пароля" placeholder="Повторите мастер-пароль" autocomplete="new-password" minLength={12} required/>
+                <PasswordInput
+                    id="confirm-password"
+                    name="confirm-password"
+                    label="Подтверждение мастер-пароля"
+                    placeholder="Повторите мастер-пароль"
+                    autocomplete="new-password"
+                    minLength={12}
+                    required
+                />
 
-            <div class="auth-prototype-warning">
-                <svg viewBox="0 0 24 24">
-                <circle cx="12" cy="12" r="9"/>
-                <path d="M12 11v5M12 8h.01"/>
-                </svg>
-                <span>
-                Прототип интерфейса. Не вводите настоящий пароль:
-                криптографический Backend пока не подключён.
-                </span>
-            </div>
+                <div class="auth-prototype-warning">
+                    <svg viewBox="0 0 24 24">
+                        <path d="M12 3 20 6v5c0 5-3.4 8.5-8 10-4.6-1.5-8-5-8-10V6l8-3Z"/>
+                        <path d="m9 12 2 2 4-4"/>
+                    </svg>
 
-            <button class="auth-submit" type="submit">
-                Проверить форму
-                <svg viewBox="0 0 24 24">
-                <path d="M5 12h14m-6-6 6 6-6 6"/>
-                </svg>
-            </button>
+                    <span>
+                        Мастер-пароль обрабатывается локальным Rust Backend.
+                        В открытом виде он не сохраняется в базе данных.
+                    </span>
+                </div>
+
+                <button
+                    class="auth-submit"
+                    type="submit"
+                    disabled={isSubmitting}
+                    aria-busy={isSubmitting}
+                >
+                    {isSubmitting ? "Создание хранилища..." : "Создать хранилище"}
+
+                    <svg viewBox="0 0 24 24">
+                        <path d="M5 12h14m-6-6 6 6-6 6"/>
+                    </svg>
+                </button>
             </form>
 
             {#if message}
-            <div class="auth-message" role="status">{message}</div>
+            <div class="auth-message auth-message-error" role="alert">
+                {message}
+            </div>
             {/if}
         </div>
 
@@ -307,37 +432,54 @@
             к вашему хранилищу.
             </p>
 
-            <form class="auth-form" onsubmit={handleDemoSubmit}>
-            <PasswordInput id="unlock-password" name="unlock-password" label="Мастер-пароль" placeholder="Введите мастер-пароль" autocomplete="current-password" required/>
+            <form class="auth-form" onsubmit={handleUnlockSubmit}>
+                <PasswordInput
+                    id="unlock-password"
+                    name="unlock-password"
+                    label="Мастер-пароль"
+                    placeholder="Введите мастер-пароль"
+                    autocomplete="current-password"
+                    required
+                />
 
-            <div class="unlock-hint">
-                <svg viewBox="0 0 24 24">
-                <path d="M12 3 20 6v5c0 5-3.4 8.5-8 10-4.6-1.5-8-5-8-10V6l8-3Z"/>
-                </svg>
-                Доступ к данным должен проверяться Backend.
-            </div>
+                <div class="unlock-hint">
+                    <svg viewBox="0 0 24 24">
+                        <path d="M12 3 20 6v5c0 5-3.4 8.5-8 10-4.6-1.5-8-5-8-10V6l8-3Z"/>
+                    </svg>
 
-            <div class="auth-prototype-warning">
-                <svg viewBox="0 0 24 24">
-                <circle cx="12" cy="12" r="9"/>
-                <path d="M12 11v5M12 8h.01"/>
-                </svg>
-                <span>
-                Это демонстрационная форма. Не используйте
-                настоящий мастер-пароль до подключения Backend.
-                </span>
-            </div>
+                    Проверка мастер-пароля и получение ключа выполняются Rust Backend.
+                </div>
 
-            <button class="auth-submit" type="submit">
-                Проверить форму
-                <svg viewBox="0 0 24 24">
-                <path d="M5 12h14m-6-6 6 6-6 6"/>
-                </svg>
-            </button>
+                <div class="auth-prototype-warning">
+                    <svg viewBox="0 0 24 24">
+                        <path d="M12 3 20 6v5c0 5-3.4 8.5-8 10-4.6-1.5-8-5-8-10V6l8-3Z"/>
+                        <path d="m9 12 2 2 4-4"/>
+                    </svg>
+
+                    <span>
+                        После успешной проверки хранилище будет открыто
+                        в текущей сессии приложения.
+                    </span>
+                </div>
+
+                <button
+                    class="auth-submit"
+                    type="submit"
+                    disabled={isSubmitting}
+                    aria-busy={isSubmitting}
+                >
+                    {isSubmitting ? "Разблокировка..." : "Разблокировать хранилище"}
+
+                    <svg viewBox="0 0 24 24">
+                        <path d="M5 12h14m-6-6 6 6-6 6"/>
+                    </svg>
+                </button>
             </form>
 
             {#if message}
-            <div class="auth-message" role="status">{message}</div>
+            <div class="auth-message auth-message-error" role="alert">
+                {message}
+            </div>
             {/if}
 
             <button

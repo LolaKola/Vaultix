@@ -16,7 +16,15 @@
   import { APP_NAVIGATION, type AppSection } from "$lib/types/app";
   import { appState, notify } from "$lib/stores/app.svelte";
   import { vaultState, getFavoriteCount, addDemoEntry, toggleFavorite } from "$lib/stores/vault.svelte";
-  import { getAppInfo, getVaultStatus } from "$lib/services/commands";
+  import {
+      getAppInfo,
+      getVaultStatus,
+      lockVault
+  } from "$lib/services/commands";
+
+  import type {
+      VaultRuntimeStatusDto
+  } from "$lib/types/ipc";
   import { settingsState } from "$lib/stores/settings.svelte";
 
   // Вспомогательные поля формы остаются локальными и не содержат секретов.
@@ -63,10 +71,37 @@
     vaultState.searchQuery = search;
   }
 
-  function lockDemoPreview(): void {
-    appState.showVaultAccess = true;
-    appState.showCreateModal = false;
-    selectSection("overview");
+  // Получаем подтверждённый статус после успешного создания или открытия Vault.
+  function handleVaultAuthenticated(
+      status: VaultRuntimeStatusDto
+  ): void {
+      appState.backend.vaultStatus = status;
+      appState.backend.error = null;
+      appState.showVaultAccess = false;
+      appState.showCreateModal = false;
+
+      selectSection("overview");
+
+      notify("Хранилище разблокировано");
+  }
+
+  // Сначала блокируем Rust-сессию, затем возвращаем пользователя на экран доступа.
+  async function lockVaultAndShowAccess(): Promise<void> {
+      try {
+          const status = await lockVault();
+
+          appState.backend.vaultStatus = status;
+          appState.showVaultAccess = true;
+          appState.showCreateModal = false;
+
+          selectSection("overview");
+      } catch (error: unknown) {
+          const message = error instanceof Error
+              ? error.message
+              : "Не удалось заблокировать хранилище.";
+
+          notify(message, "error");
+      }
   }
 
   // Запись добавляется только в демонстрационное состояние в памяти.
@@ -129,9 +164,11 @@
 
 {#if appState.showVaultAccess}
   <VaultAccess
-    onPreview={() => {
-      appState.showVaultAccess = false;
-    }}
+      onPreview={() => {
+          // Демонстрационный Dashboard остаётся доступен отдельно от реального Vault.
+          appState.showVaultAccess = false;
+      }}
+      onAuthenticated={handleVaultAuthenticated}
   />
 {:else}
   <div class="app-shell">
@@ -146,7 +183,7 @@
     <TopBar
       {sectionTitle}
       onNotify={() => notify("Новых уведомлений нет")}
-      onLock={lockDemoPreview}
+      onLock={lockVaultAndShowAccess}
     />
 
     <div class="page-content">

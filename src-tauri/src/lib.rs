@@ -1,5 +1,6 @@
 mod commands;
 mod core;
+mod security;
 mod services;
 mod vault;
 
@@ -13,13 +14,19 @@ pub fn run() -> tauri::Result<()> {
         // При повреждённой или несовместимой схеме приложение не продолжает работу.
         .setup(|app| {
             let app_data_dir = app.path().app_data_dir()?;
-            let vault_manager = vault::manager::VaultManager::initialize(app_data_dir)?;
+
+            let vault_manager =
+                vault::manager::VaultManager::initialize(app_data_dir)?;
 
             app.manage(vault_manager);
+
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             commands::app::get_app_info,
+            commands::auth::create_vault,
+            commands::auth::unlock_vault,
+            commands::auth::lock_vault,
             commands::vault::get_vault_status,
             commands::generator::generate_password
         ])

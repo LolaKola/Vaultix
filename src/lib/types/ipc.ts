@@ -1,4 +1,6 @@
-// Контракты Rust IPC. Все поля совпадают с DTO и serde(rename_all = "camelCase").
+// Контракты Rust IPC.
+// Все поля совпадают с DTO и serde(rename_all = "camelCase").
+
 export type AppInfoDto = {
   name: string;
   version: string;
@@ -9,6 +11,15 @@ export type VaultRuntimeStatusDto = {
   exists: boolean;
   unlocked: boolean;
   storageReady: boolean;
+};
+
+export type CreateVaultRequestDto = {
+  masterPassword: string;
+  confirmMasterPassword: string;
+};
+
+export type UnlockVaultRequestDto = {
+  masterPassword: string;
 };
 
 export type GeneratePasswordRequestDto = {

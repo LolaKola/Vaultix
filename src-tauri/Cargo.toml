@@ -16,6 +16,14 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 anyhow = "1"
 getrandom = "0.3.4"
+# Argon2id — получение ключевого материала из мастер-пароля.
+argon2 = "0.6.0"
+
+# XChaCha20-Poly1305 — аутентифицированное шифрование данных Vault.
+chacha20poly1305 = { version = "0.11.0", features = ["zeroize"] }
+
+# Защита секретных данных в памяти от нежелательных копий и очистка при Drop.
+zeroize = "1.9"
 tauri = { version = "2", features = [] }
 tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }

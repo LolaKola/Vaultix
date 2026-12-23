@@ -18,6 +18,22 @@ pub struct VaultRuntimeStatusDto {
     pub storage_ready: bool,
 }
 
+/// Запрос создания хранилища.
+/// Пароли не сериализуются обратно во Frontend и не сохраняются в БД.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateVaultRequestDto {
+    pub master_password: crate::security::secure_memory::SecretString,
+    pub confirm_master_password: crate::security::secure_memory::SecretString,
+}
+
+/// Запрос разблокировки существующего хранилища.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UnlockVaultRequestDto {
+    pub master_password: crate::security::secure_memory::SecretString,
+}
+
 // Настройки генератора приходят из UI как обычные параметры, без секретов.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]

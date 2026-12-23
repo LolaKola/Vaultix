@@ -40,6 +40,9 @@ const VAULT_FORMAT_VERSION: i64 = 1;
 const CATEGORY_PAYLOAD_VERSION: i64 = 1;
 const TAG_PAYLOAD_VERSION: i64 = 1;
 
+/// Ограничиваем число записей, которые показываем браузеру в одном запросе.
+const MAX_BROWSER_AUTOFILL_CANDIDATES: usize = 50;
+
 /// Данные, которые используются для проверки мастер-пароля.
 /// Они не содержат пользовательских данных.
 const KEY_CHECK_MARKER: &[u8] = b"Vaultix master-key verification v1";
@@ -1089,6 +1092,56 @@ impl VaultManager {
             .collect())
     }
 
+    /// Ищем только login-записи для точного origin. Пароль никогда не входит в ответ.
+    ///
+    /// Метод пока не экспортирован в Tauri IPC: до подключения allowlist и Native
+    /// Messaging он доступен только внутреннему backend-коду и тестам.
+    pub fn list_browser_autofill_candidates(
+        &self,
+        origin_value: &str,
+    ) -> Result<Vec<crate::core::dto::CredentialSummaryDto>> {
+        let _operation = self.lock_operation()?;
+        let origin = crate::browser_autofill::parse_browser_origin(origin_value)?;
+        let master_key = self.active_master_key()?;
+        let encrypted_entries = self.repository.list_entries()?;
+        let mut candidates = Vec::new();
+
+        for entry in encrypted_entries {
+            let record = decrypt_credential(&master_key, entry)?;
+
+            // Autofill работает только с учётными записями, не с заметками и картами.
+            if record.payload.record_type != "login"
+                || !crate::browser_autofill::website_matches_origin(
+                    &record.payload.website,
+                    &origin,
+                )
+            {
+                continue;
+            }
+
+            // Создаём DTO с публичными метаданными; password и notes не копируются.
+            candidates.push(crate::core::dto::CredentialSummaryDto {
+                id: record.id,
+                record_type: record.payload.record_type.clone(),
+                title: record.payload.title.clone(),
+                username: record.payload.username.clone(),
+                website: record.payload.website.clone(),
+                category: record.payload.category.clone(),
+                icon: record.payload.icon.clone(),
+                icon_color: record.payload.icon_color.clone(),
+                favorite: record.payload.favorite,
+                created_at: record.created_at,
+                updated_at: record.updated_at,
+            });
+
+            if candidates.len() >= MAX_BROWSER_AUTOFILL_CANDIDATES {
+                break;
+            }
+        }
+
+        Ok(candidates)
+    }
+
     /// Получаем одну запись по случайному идентификатору.
     pub fn get_credential(&self, request: CredentialIdRequestDto) -> Result<CredentialRecordDto> {
         let _operation = self.lock_operation()?;
@@ -2067,6 +2120,65 @@ mod tests {
             border_color: "#334455".to_owned(),
         });
         assert!(super::validate_credential_payload(&payload).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn browser_autofill_candidates_match_exact_origin_and_exclude_non_login_records() -> Result<()> {
+        let directory = create_test_directory()?;
+        let manager = VaultManager::initialize(directory.path.clone())?;
+        manager.create_vault(create_request())?;
+
+        let mut matching = sample_credential("Example account", "browser-secret-value");
+        matching.website = "https://example.test/login".to_owned();
+        manager.create_credential(CreateCredentialRequestDto { payload: matching })?;
+
+        let mut lookalike = sample_credential("Lookalike account", "lookalike-secret");
+        lookalike.website = "https://example.test.attacker.invalid/login".to_owned();
+        manager.create_credential(CreateCredentialRequestDto { payload: lookalike })?;
+
+        let mut note = sample_credential("Private note", "note-secret");
+        note.record_type = "secure_note".to_owned();
+        note.website = "https://example.test".to_owned();
+        manager.create_credential(CreateCredentialRequestDto { payload: note })?;
+
+        let candidates = manager.list_browser_autofill_candidates("https://example.test")?;
+        assert_eq!(candidates.len(), 1);
+        assert_eq!(candidates[0].title, "Example account");
+        assert_eq!(candidates[0].website, "https://example.test/login");
+
+        let serialized = serde_json::to_string(&candidates)?;
+        assert!(!serialized.contains("browser-secret-value"));
+        assert!(!serialized.contains("lookalike-secret"));
+        assert!(!serialized.contains("private recovery note"));
+
+        manager.lock_vault()?;
+        assert!(
+            manager
+                .list_browser_autofill_candidates("https://example.test")
+                .is_err()
+        );
+
+        Ok(())
+    }
+
+    #[test]
+    fn browser_autofill_candidates_reject_invalid_origins() -> Result<()> {
+        let directory = create_test_directory()?;
+        let manager = VaultManager::initialize(directory.path.clone())?;
+        manager.create_vault(create_request())?;
+
+        assert!(
+            manager
+                .list_browser_autofill_candidates("https://example.test.attacker.invalid/path")
+                .is_err()
+        );
+        assert!(
+            manager
+                .list_browser_autofill_candidates("http://example.test")
+                .is_err()
+        );
+
         Ok(())
     }
 

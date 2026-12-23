@@ -20,8 +20,9 @@ fn random_index(upper_bound: usize) -> Result<usize> {
 
     loop {
         let mut random_bytes = [0_u8; 8];
-        getrandom::fill(&mut random_bytes)
-            .context("Системный генератор случайных чисел недоступен")?;
+        getrandom::fill(&mut random_bytes).map_err(|error| {
+            anyhow::anyhow!("Системный генератор случайных чисел недоступен: {error}")
+        })?;
 
         let random_value = u64::from_ne_bytes(random_bytes);
         if random_value < accepted_range {
@@ -163,7 +164,8 @@ mod tests {
             symbols: false,
         };
 
-        let generated = generate_password(&request).expect("Numeric-only password generation must succeed");
+        let generated =
+            generate_password(&request).expect("Numeric-only password generation must succeed");
 
         assert_eq!(generated.password.len(), 32);
         assert!(

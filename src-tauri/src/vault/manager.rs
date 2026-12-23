@@ -1819,8 +1819,7 @@ mod tests {
         let encrypted = manager.repository.list_tags()?;
         assert_eq!(encrypted.len(), 1);
         assert!(
-            !String::from_utf8_lossy(&encrypted[0].encrypted_payload)
-                .contains("Imported Finance")
+            !String::from_utf8_lossy(&encrypted[0].encrypted_payload).contains("Imported Finance")
         );
 
         manager.lock_vault()?;
@@ -1923,11 +1922,13 @@ mod tests {
         assert!(!serialized.to_string().contains("private recovery note"));
 
         manager.lock_vault()?;
-        assert!(manager
-            .list_credential_summaries(SearchCredentialsRequestDto {
-                query: String::new(),
-            })
-            .is_err());
+        assert!(
+            manager
+                .list_credential_summaries(SearchCredentialsRequestDto {
+                    query: String::new(),
+                })
+                .is_err()
+        );
 
         Ok(())
     }

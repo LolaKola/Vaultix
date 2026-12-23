@@ -1481,7 +1481,6 @@
   .title-style-controls input[type="checkbox"] { accent-color: var(--vx-accent); }
   .icon-color-control { display: flex; align-items: center; gap: 8px; color: var(--vx-text-secondary); font-size: 10px; }
   .icon-color-control input { width: 30px; height: 25px; padding: 1px; border: 1px solid var(--vx-border-strong); border-radius: 5px; background: #121720; cursor: pointer; }
-  .icon-color-preview { display: grid; width: 30px; height: 30px; place-items: center; border: 1px solid var(--vx-border); border-radius: 7px; background: rgba(255,255,255,.04); font-size: 18px; }
   .tag-preview { display: flex; flex-wrap: wrap; gap: 5px; }
   .tag-preview span { padding: 3px 7px; border: 1px solid; border-radius: 999px; font-size: 9px; }
   .title-style-preview { width: fit-content; max-width: 100%; padding: 7px 10px; border-radius: 6px; overflow-wrap: anywhere; font-size: 12px; }

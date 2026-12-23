@@ -52,6 +52,14 @@ jobs:
       - name: Build frontend
         run: npm run build
 
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Build Windows widget provider
+        run: dotnet build windows-widget-provider/Vaultix.WidgetProvider.csproj --configuration Release --arch x64 -p:Platform=x64
+
       - name: Check Rust formatting
         run: cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
 

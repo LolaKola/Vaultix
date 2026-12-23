@@ -417,7 +417,7 @@
               </div>
               <button type="button" class="quick-copy-entry"
                 onclick={() => copySavedCredentialPassword(credential)}
-                disabled={!credential.password}
+                disabled={!vaultUnlocked}
                 aria-label={"Скопировать пароль: " + credential.title}>Копировать</button>
             </article>
           {/each}

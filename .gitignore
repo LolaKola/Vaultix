@@ -82,3 +82,10 @@ logs/
 # ==============================
 
 /package/
+/artifacts/
+**/bin/
+**/obj/
+*.msix
+*.msixbundle
+*.pfx
+*.cer

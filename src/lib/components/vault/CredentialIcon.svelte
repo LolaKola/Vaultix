@@ -69,11 +69,4 @@
     background: #fff;
   }
 
-  .credential-icon span {
-    color: var(--icon-foreground, var(--entry-color));
-    display: grid;
-    width: 100%;
-    height: 100%;
-    place-items: center;
-  }
 </style>

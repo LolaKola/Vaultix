@@ -1346,9 +1346,11 @@ mod tests {
         let category = manager.create_category(CreateCategoryRequestDto {
             name: "Finance".to_owned(),
         })?;
-        let created = manager.create_credential(CreateCredentialRequestDto {
-            payload: sample_credential("Finance login", "finance-secret"),
-        })?;
+        // Тестовая запись должна ссылаться на пользовательскую категорию,
+        // которую переименовываем ниже; иначе проверяется перенос не той категории.
+        let mut payload = sample_credential("Finance login", "finance-secret");
+        payload.category = "Finance".to_owned();
+        let created = manager.create_credential(CreateCredentialRequestDto { payload })?;
 
         let renamed = manager.rename_category(RenameCategoryRequestDto {
             id: category.id.clone(),

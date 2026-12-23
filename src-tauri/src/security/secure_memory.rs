@@ -9,7 +9,8 @@ pub(crate) struct SecretString(String);
 
 impl SecretString {
     /// Создаём секретную строку из полученного значения.
-    fn new(value: String) -> Self {
+    /// Доступ внутри crate нужен Rust Backend и тестам VaultManager.
+    pub(crate) fn new(value: String) -> Self {
         Self(value)
     }
 

@@ -27,7 +27,6 @@ use crate::{
             DERIVED_KEY_LENGTH,
             SALT_LENGTH,
         },
-        secure_memory::SecretString,
     },
 };
 

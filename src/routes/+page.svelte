@@ -91,6 +91,9 @@
   let showCreateCategoryModal = $state(false);
   let customCategories = $state<CategoryDto[]>([]);
   let tagCatalog = $state<TagCatalogDto[]>([]);
+  let tagCatalogSearch = $state("");
+  let tagCatalogSort = $state<"name-asc" | "name-desc" | "updated-desc" | "updated-asc">("name-asc");
+  let selectedCatalogTagIds = $state<string[]>([]);
   let showTagCatalog = $state(false);
   let newCatalogTagName = $state("");
   let newCatalogTagTextColor = $state("#e6efff");
@@ -151,6 +154,20 @@
 
   let sectionTitle = $derived(
     APP_NAVIGATION.find((item) => item.id === appState.activeSection)?.label ?? "Обзор"
+  );
+  let visibleTagCatalog = $derived.by(() => {
+    const query = tagCatalogSearch.trim().toLocaleLowerCase();
+    const filtered = tagCatalog.filter((tag) => tag.name.toLocaleLowerCase().includes(query));
+    return filtered.sort((left, right) => {
+      if (tagCatalogSort === "name-desc") return right.name.localeCompare(left.name, "ru");
+      if (tagCatalogSort === "updated-desc") return right.updatedAt - left.updatedAt;
+      if (tagCatalogSort === "updated-asc") return left.updatedAt - right.updatedAt;
+      return left.name.localeCompare(right.name, "ru");
+    });
+  });
+  let allVisibleCatalogTagsSelected = $derived(
+    visibleTagCatalog.length > 0
+      && visibleTagCatalog.every((tag) => selectedCatalogTagIds.includes(tag.id))
   );
 
   async function refreshEntries(): Promise<void> {
@@ -221,11 +238,43 @@
     if (!window.confirm("Удалить тег из каталога и всех связанных записей?")) return;
     try {
       const affected = await deleteTagCatalog(id);
+      selectedCatalogTagIds = selectedCatalogTagIds.filter((selectedId) => selectedId !== id);
       await Promise.all([refreshTagCatalog(), refreshEntries()]);
       notify(`Тег удалён. Обновлено записей: ${affected}`);
       if (editingCatalogTagId === id) resetCatalogTagForm();
     } catch (error: unknown) {
       notify(error instanceof Error ? error.message : "Не удалось удалить тег", "error");
+    }
+  }
+
+  function toggleCatalogTagSelection(id: string): void {
+    selectedCatalogTagIds = selectedCatalogTagIds.includes(id)
+      ? selectedCatalogTagIds.filter((selectedId) => selectedId !== id)
+      : [...selectedCatalogTagIds, id];
+  }
+
+  function toggleVisibleCatalogTagSelection(): void {
+    const visibleIds = visibleTagCatalog.map((tag) => tag.id);
+    selectedCatalogTagIds = allVisibleCatalogTagsSelected
+      ? selectedCatalogTagIds.filter((id) => !visibleIds.includes(id))
+      : Array.from(new Set([...selectedCatalogTagIds, ...visibleIds]));
+  }
+
+  async function removeSelectedCatalogTags(): Promise<void> {
+    const ids = selectedCatalogTagIds.filter((id) => tagCatalog.some((tag) => tag.id === id));
+    if (ids.length === 0 || !window.confirm(`Удалить выбранные теги (${ids.length}) и убрать их из связанных записей?`)) return;
+    try {
+      let affectedEntries = 0;
+      for (const id of ids) {
+        affectedEntries += await deleteTagCatalog(id);
+      }
+      selectedCatalogTagIds = [];
+      await Promise.all([refreshTagCatalog(), refreshEntries()]);
+      notify(`Удалено тегов: ${ids.length}. Обновлений записей: ${affectedEntries}`);
+      if (ids.includes(editingCatalogTagId)) resetCatalogTagForm();
+    } catch (error: unknown) {
+      notify(error instanceof Error ? error.message : "Не удалось удалить выбранные теги", "error");
+      await Promise.all([refreshTagCatalog(), refreshEntries()]);
     }
   }
 
@@ -989,9 +1038,42 @@
                 <Button class="secondary-button" variant="secondary" type="button" onclick={resetCatalogTagForm}>Отмена</Button>
               {/if}
             </form>
+            <div class="tag-catalog-tools">
+              <input
+                class="tag-catalog-search"
+                type="search"
+                bind:value={tagCatalogSearch}
+                placeholder="Поиск по названию..."
+                aria-label="Поиск тегов"
+              />
+              <select class="tag-catalog-sort" bind:value={tagCatalogSort} aria-label="Сортировка тегов">
+                <option value="name-asc">Название: А—Я</option>
+                <option value="name-desc">Название: Я—А</option>
+                <option value="updated-desc">Сначала изменённые</option>
+                <option value="updated-asc">Сначала старые</option>
+              </select>
+            </div>
+            {#if visibleTagCatalog.length > 0}
+              <div class="tag-catalog-selection">
+                <label>
+                  <input type="checkbox" checked={allVisibleCatalogTagsSelected} onchange={toggleVisibleCatalogTagSelection}/>
+                  Выбрать видимые ({visibleTagCatalog.length})
+                </label>
+                <span>Выбрано: {selectedCatalogTagIds.length}</span>
+                <button type="button" class="danger" disabled={selectedCatalogTagIds.length === 0} onclick={removeSelectedCatalogTags}>
+                  Удалить выбранные
+                </button>
+              </div>
+            {/if}
             <div class="tag-catalog-list">
-              {#each tagCatalog as tag (tag.id)}
+              {#each visibleTagCatalog as tag (tag.id)}
                 <div class="tag-catalog-item">
+                  <input
+                    type="checkbox"
+                    checked={selectedCatalogTagIds.includes(tag.id)}
+                    onchange={() => toggleCatalogTagSelection(tag.id)}
+                    aria-label={`Выбрать тег ${tag.name}`}
+                  />
                   <span class="tag-catalog-chip" style:color={tag.textColor} style:background-color={tag.backgroundColor} style:border-color={tag.borderColor}>{tag.name}</span>
                   <span class="tag-catalog-date">{new Date(tag.updatedAt * 1000).toLocaleDateString()}</span>
                   <button type="button" onclick={() => editCatalogTag(tag)}>Изменить</button>
@@ -1000,6 +1082,8 @@
               {/each}
               {#if tagCatalog.length === 0}
                 <p class="tag-catalog-empty">Каталог пуст. Создайте первый тег — он сохранится даже без записей.</p>
+              {:else if visibleTagCatalog.length === 0}
+                <p class="tag-catalog-empty">По запросу «{tagCatalogSearch}» ничего не найдено.</p>
               {/if}
             </div>
           {/if}
@@ -1417,8 +1501,18 @@
   .tag-catalog-form { display: flex; align-items: end; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
   .tag-catalog-form > label { display: flex; align-items: center; gap: 6px; color: var(--vx-text-secondary); font-size: 10px; }
   .tag-catalog-form input[type="color"] { width: 30px; height: 28px; padding: 1px; border: 1px solid var(--vx-border); border-radius: 5px; background: transparent; }
+  .tag-catalog-tools, .tag-catalog-selection { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .tag-catalog-search, .tag-catalog-sort { min-height: 34px; padding: 0 9px; border: 1px solid var(--vx-border); border-radius: 7px; color: var(--vx-text); background: #121720; font: inherit; font-size: 10px; }
+  .tag-catalog-search { flex: 1 1 180px; }
+  .tag-catalog-sort { flex: 0 1 190px; }
+  .tag-catalog-selection { justify-content: flex-start; color: var(--vx-text-muted); font-size: 10px; }
+  .tag-catalog-selection label { display: inline-flex; align-items: center; gap: 6px; }
+  .tag-catalog-selection input, .tag-catalog-item > input { accent-color: var(--vx-accent); }
+  .tag-catalog-selection button { padding: 5px 8px; border: 1px solid var(--vx-border); border-radius: 6px; color: #ef7777; background: transparent; cursor: pointer; font: inherit; font-size: 10px; }
+  .tag-catalog-selection button:disabled { opacity: .45; cursor: not-allowed; }
   .tag-catalog-list { display: flex; flex-direction: column; gap: 7px; margin-top: 12px; }
   .tag-catalog-item { display: flex; align-items: center; gap: 9px; padding: 7px 0; border-top: 1px solid var(--vx-border); }
+  .tag-catalog-item > input { flex: 0 0 auto; }
   .tag-catalog-chip { padding: 3px 8px; border: 1px solid; border-radius: 999px; font-size: 10px; }
   .tag-catalog-date { margin-right: auto; }
   .tag-catalog-item button { padding: 5px 8px; border: 1px solid var(--vx-border); border-radius: 6px; color: var(--vx-text-secondary); background: transparent; cursor: pointer; font: inherit; font-size: 10px; }

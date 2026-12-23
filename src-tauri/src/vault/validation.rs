@@ -110,8 +110,18 @@ pub(super) fn validate_schema(connection: &Connection, expected_schema_version: 
     for column in tag_rows {
         tag_columns.insert(column?);
     }
-    for required_column in ["id", "encrypted_payload", "payload_version", "sort_order", "created_at", "updated_at"] {
-        ensure!(tag_columns.contains(required_column), "В таблице tags отсутствует обязательный столбец: {required_column}");
+    for required_column in [
+        "id",
+        "encrypted_payload",
+        "payload_version",
+        "sort_order",
+        "created_at",
+        "updated_at",
+    ] {
+        ensure!(
+            tag_columns.contains(required_column),
+            "В таблице tags отсутствует обязательный столбец: {required_column}"
+        );
     }
 
     let integrity_result: String =

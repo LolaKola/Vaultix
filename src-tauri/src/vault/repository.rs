@@ -5,7 +5,8 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, pa
 
 use super::{
     models::{
-        EncryptedCategory, EncryptedCredential, EncryptedTag, SecuritySettings, VaultMetadata, VaultStorageState,
+        EncryptedCategory, EncryptedCredential, EncryptedTag, SecuritySettings, VaultMetadata,
+        VaultStorageState,
     },
     validation::validate_schema,
 };
@@ -448,7 +449,10 @@ impl VaultRepository {
 
     /// Добавляем тег в независимый каталог; в SQLite записывается только ciphertext.
     pub(super) fn insert_tag(&self, tag: &EncryptedTag) -> Result<()> {
-        ensure!(tag.payload_version == 1 && !tag.encrypted_payload.is_empty(), "Некорректный ciphertext тега");
+        ensure!(
+            tag.payload_version == 1 && !tag.encrypted_payload.is_empty(),
+            "Некорректный ciphertext тега"
+        );
         let mut connection = self.open_existing_connection()?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         transaction.execute("INSERT INTO tags (id, encrypted_payload, payload_version, sort_order, created_at, updated_at) VALUES (?1, ?2, ?3, (SELECT COALESCE(MAX(sort_order) + 1, 0) FROM tags), ?4, ?5)", params![tag.id, tag.encrypted_payload, tag.payload_version, tag.created_at, tag.updated_at])?;
@@ -463,22 +467,40 @@ impl VaultRepository {
         let mut statement = connection.prepare("SELECT id, encrypted_payload, payload_version, created_at, updated_at FROM tags ORDER BY sort_order ASC, created_at ASC, id ASC")?;
         let rows = statement.query_map([], map_encrypted_tag)?;
         let mut tags = Vec::new();
-        for row in rows { tags.push(row?); }
+        for row in rows {
+            tags.push(row?);
+        }
         Ok(tags)
     }
 
     /// Атомарно обновляем связанные записи и сам тег либо удаляем тег из каталога.
-    pub(super) fn apply_tag_change(&self, replacements: &[EncryptedCredential], tag_update: Option<&EncryptedTag>, tag_delete_id: Option<&str>) -> Result<()> {
-        ensure!(tag_update.is_some() ^ tag_delete_id.is_some(), "Операция должна обновлять или удалять один тег");
+    pub(super) fn apply_tag_change(
+        &self,
+        replacements: &[EncryptedCredential],
+        tag_update: Option<&EncryptedTag>,
+        tag_delete_id: Option<&str>,
+    ) -> Result<()> {
+        ensure!(
+            tag_update.is_some() ^ tag_delete_id.is_some(),
+            "Операция должна обновлять или удалять один тег"
+        );
         let mut connection = self.open_existing_connection()?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         for entry in replacements {
-            ensure!(entry.payload_version == 2 && !entry.wrapped_dek.is_empty() && !entry.encrypted_payload.is_empty(), "Некорректный зашифрованный конверт записи");
+            ensure!(
+                entry.payload_version == 2
+                    && !entry.wrapped_dek.is_empty()
+                    && !entry.encrypted_payload.is_empty(),
+                "Некорректный зашифрованный конверт записи"
+            );
             let changed = transaction.execute("UPDATE entries SET record_type = ?2, wrapped_dek = ?3, encrypted_payload = ?4, payload_version = ?5, updated_at = ?6 WHERE id = ?1", params![entry.id, entry.record_type, entry.wrapped_dek, entry.encrypted_payload, entry.payload_version, entry.updated_at])?;
             ensure!(changed == 1, "Запись не найдена при синхронизации тега");
         }
         if let Some(tag) = tag_update {
-            ensure!(tag.payload_version == 1 && !tag.encrypted_payload.is_empty(), "Некорректный ciphertext тега");
+            ensure!(
+                tag.payload_version == 1 && !tag.encrypted_payload.is_empty(),
+                "Некорректный ciphertext тега"
+            );
             let changed = transaction.execute("UPDATE tags SET encrypted_payload = ?2, payload_version = ?3, updated_at = ?4 WHERE id = ?1", params![tag.id, tag.encrypted_payload, tag.payload_version, tag.updated_at])?;
             ensure!(changed == 1, "Тег не найден для обновления");
         }
@@ -552,7 +574,13 @@ fn map_encrypted_credential(row: &rusqlite::Row<'_>) -> rusqlite::Result<Encrypt
 
 /// Десериализуем ciphertext и технические поля глобального тега.
 fn map_encrypted_tag(row: &rusqlite::Row<'_>) -> rusqlite::Result<EncryptedTag> {
-    Ok(EncryptedTag { id: row.get(0)?, encrypted_payload: row.get(1)?, payload_version: row.get(2)?, created_at: row.get(3)?, updated_at: row.get(4)? })
+    Ok(EncryptedTag {
+        id: row.get(0)?,
+        encrypted_payload: row.get(1)?,
+        payload_version: row.get(2)?,
+        created_at: row.get(3)?,
+        updated_at: row.get(4)?,
+    })
 }
 
 /// Десериализуем только ciphertext и технические поля пользовательской категории.
@@ -641,8 +669,8 @@ fn apply_migrations(connection: &mut Connection) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::{
-        CURRENT_SCHEMA_VERSION, ENVELOPE_MIGRATION, INITIAL_MIGRATION, SESSION_SECURITY_MIGRATION, TAG_CATALOG_MIGRATION,
-        apply_migrations,
+        CURRENT_SCHEMA_VERSION, ENVELOPE_MIGRATION, INITIAL_MIGRATION, SESSION_SECURITY_MIGRATION,
+        TAG_CATALOG_MIGRATION, apply_migrations,
     };
 
     use crate::vault::validation::validate_schema;

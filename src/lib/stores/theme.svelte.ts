@@ -22,24 +22,35 @@ export const themeStudioState = $state<{
 
 export type ThemeEffectPreset =
   | "auto" | "none" | "snow" | "sun-dust" | "petals" | "leaves"
-  | "embers" | "sparkles" | "aurora" | "orbs" | "bubbles" | "neon" | "matrix"
-  | "fireflies" | "pixel-dust";
+  | "embers" | "sparkles" | "aurora" | "orbs" | "bubbles" | "neon"
+  | "matrix" | "fireflies" | "pixel-dust" | "waves" | "heat-haze"
+  | "fog" | "sun-rays" | "stars" | "galaxy" | "rain" | "glitch"
+  | "palms" | "butterflies" | "ice-crystals" | "lava" | "grid"
+  | "scanlines" | "runes" | "clouds" | "caustics" | "gradient"
+  | "grain" | "kaleidoscope";
 export type ThemeEffectIntensity = "low" | "balanced" | "high";
 export type ActiveThemeEffect = Exclude<ThemeEffectPreset, "auto">;
 
 const THEME_EFFECTS_STORAGE_KEY = "vaultix.ui.effects.v1";
 const THEME_EFFECT_PRESETS: readonly ThemeEffectPreset[] = [
-  "auto", "none", "snow", "sun-dust", "petals", "leaves",
-  "embers", "sparkles", "aurora", "orbs", "bubbles", "neon", "matrix", "fireflies", "pixel-dust"
+  "auto", "none", "snow", "sun-dust", "petals", "leaves", "embers",
+  "sparkles", "aurora", "orbs", "bubbles", "neon", "matrix", "fireflies",
+  "pixel-dust", "waves", "heat-haze", "fog", "sun-rays", "stars", "galaxy",
+  "rain", "glitch", "palms", "butterflies", "ice-crystals", "lava", "grid",
+  "scanlines", "runes", "clouds", "caustics", "gradient", "grain", "kaleidoscope"
 ];
 
 export const themeEffectsState = $state<{
   enabled: boolean;
+  texturesEnabled: boolean;
+  interactiveEnabled: boolean;
   preset: ThemeEffectPreset;
   intensity: ThemeEffectIntensity;
   initialized: boolean;
 }>({
   enabled: true,
+  texturesEnabled: true,
+  interactiveEnabled: false,
   preset: "auto",
   intensity: "low",
   initialized: false
@@ -47,22 +58,22 @@ export const themeEffectsState = $state<{
 
 function persistThemeEffectsPreferences(): void {
   if (typeof window === "undefined") return;
-
   try {
     window.localStorage.setItem(THEME_EFFECTS_STORAGE_KEY, JSON.stringify({
       enabled: themeEffectsState.enabled,
+      texturesEnabled: themeEffectsState.texturesEnabled,
+      interactiveEnabled: themeEffectsState.interactiveEnabled,
       preset: themeEffectsState.preset,
       intensity: themeEffectsState.intensity
     }));
   } catch {
-    // Недоступность localStorage не должна отключать текущую тему или настройки Vault.
+    // Недоступность localStorage не должна отключать тему или настройки Vault.
   }
 }
 
-/** Восстанавливаем параметры анимаций отдельно от выбранной цветовой темы. */
+/** Загружаем параметры эффектов отдельно от темы и читаем старый формат настроек. */
 export function initializeThemeEffectsPreferences(): void {
   if (themeEffectsState.initialized || typeof window === "undefined") return;
-
   try {
     const raw = window.localStorage.getItem(THEME_EFFECTS_STORAGE_KEY);
     if (raw) {
@@ -70,35 +81,29 @@ export function initializeThemeEffectsPreferences(): void {
       if (parsed && typeof parsed === "object") {
         const preferences = parsed as {
           enabled?: unknown;
+          texturesEnabled?: unknown;
+          interactiveEnabled?: unknown;
           preset?: unknown;
           intensity?: unknown;
         };
-
-        if (typeof preferences.enabled === "boolean") {
-          themeEffectsState.enabled = preferences.enabled;
-        }
-        if (
-          typeof preferences.preset === "string" &&
-          THEME_EFFECT_PRESETS.includes(preferences.preset as ThemeEffectPreset)
-        ) {
+        if (typeof preferences.enabled === "boolean") themeEffectsState.enabled = preferences.enabled;
+        if (typeof preferences.texturesEnabled === "boolean") themeEffectsState.texturesEnabled = preferences.texturesEnabled;
+        if (typeof preferences.interactiveEnabled === "boolean") themeEffectsState.interactiveEnabled = preferences.interactiveEnabled;
+        if (typeof preferences.preset === "string" && THEME_EFFECT_PRESETS.includes(preferences.preset as ThemeEffectPreset)) {
           themeEffectsState.preset = preferences.preset as ThemeEffectPreset;
         }
-        if (
-          preferences.intensity === "low" ||
-          preferences.intensity === "balanced" ||
-          preferences.intensity === "high"
-        ) {
+        if (preferences.intensity === "low" || preferences.intensity === "balanced" || preferences.intensity === "high") {
           themeEffectsState.intensity = preferences.intensity;
         }
       }
     }
   } catch {
-    // При повреждённом JSON используем лёгкие безопасные значения по умолчанию.
     themeEffectsState.enabled = true;
+    themeEffectsState.texturesEnabled = true;
+    themeEffectsState.interactiveEnabled = false;
     themeEffectsState.preset = "auto";
     themeEffectsState.intensity = "low";
   }
-
   themeEffectsState.initialized = true;
 }
 
@@ -106,66 +111,78 @@ export function setThemeEffectsEnabled(enabled: boolean): void {
   themeEffectsState.enabled = enabled;
   persistThemeEffectsPreferences();
 }
-
+export function setThemeTexturesEnabled(enabled: boolean): void {
+  themeEffectsState.texturesEnabled = enabled;
+  persistThemeEffectsPreferences();
+}
+export function setThemeInteractiveEffectsEnabled(enabled: boolean): void {
+  themeEffectsState.interactiveEnabled = enabled;
+  persistThemeEffectsPreferences();
+}
 export function setThemeEffectPreset(preset: ThemeEffectPreset): void {
   if (!THEME_EFFECT_PRESETS.includes(preset)) return;
   themeEffectsState.preset = preset;
   persistThemeEffectsPreferences();
 }
-
 export function setThemeEffectIntensity(intensity: ThemeEffectIntensity): void {
   if (intensity !== "low" && intensity !== "balanced" && intensity !== "high") return;
   themeEffectsState.intensity = intensity;
   persistThemeEffectsPreferences();
 }
 
-// Для каждой встроенной темы задан свой характер фоновой анимации.
-const THEME_EFFECT_BY_THEME: Record<string, Exclude<ActiveThemeEffect, "none">> = {
-  "white": "bubbles",
+// Автоматический профиль каждой темы. none оставляет только палитру и текстуру.
+const THEME_EFFECT_BY_THEME: Record<string, ActiveThemeEffect> = {
+  "white": "none",
   "black": "orbs",
-  "gray": "bubbles",
-  "dark-gray": "orbs",
-  "max-black": "orbs",
-  "green": "fireflies",
-  "red": "embers",
-  "orange": "embers",
-  "purple": "aurora",
-  "pink": "petals",
-  "blue-purple-gradient": "aurora",
-  "sunset-gradient": "sun-dust",
-  "ocean-gradient": "bubbles",
+  "gray": "none",
+  "dark-gray": "grain",
+  "max-black": "neon",
+  "green": "leaves",
+  "red": "heat-haze",
+  "orange": "sun-rays",
+  "purple": "stars",
+  "pink": "bubbles",
+  "blue-purple-gradient": "gradient",
+  "sunset-gradient": "sun-rays",
+  "ocean-gradient": "waves",
   "fire-gradient": "embers",
   "aurora-gradient": "aurora",
-  "neon": "matrix",
-  "neon-light": "sparkles",
-  "morph": "bubbles",
+  "gta6": "palms",
+  "neon": "grid",
+  "neon-light": "neon",
+  "morph": "orbs",
   "glass": "aurora",
   "glass-panel": "bubbles",
   "glass-morphism": "aurora",
-  "psychedelic": "orbs",
-  "summer": "sun-dust",
+  "psychedelic": "kaleidoscope",
+  "summer": "sun-rays",
   "winter": "snow",
-  "halloween": "embers",
+  "halloween": "fog",
   "christmas": "sparkles",
-  "spring": "petals",
+  "spring": "butterflies",
   "autumn": "leaves",
-  "gta6": "neon",
   "minecraft": "pixel-dust",
-  "terraria": "fireflies",
-  "cyberpunk-2077": "matrix",
-  "retro-gaming": "pixel-dust",
-  "fantasy-rpg": "fireflies",
-  "sci-fi-future": "aurora",
+  "terraria": "waves",
+  "cyberpunk-2077": "rain",
+  "retro-gaming": "scanlines",
+  "fantasy-rpg": "runes",
+  "sci-fi-future": "grid",
   "matrix": "matrix",
-  "vaporwave": "orbs",
-  "minimalist": "bubbles",
-  "high-contrast": "pixel-dust",
-  "pastel-dreams": "petals",
-  "industrial": "embers",
-  "nature": "fireflies",
+  "vaporwave": "grid",
+  "minimalist": "none",
+  "high-contrast": "none",
+  "pastel-dreams": "clouds",
+  "industrial": "grain",
+  "nature": "leaves",
   "nord": "snow",
   "dracula": "embers",
-  "solarized": "sun-dust"
+  "solarized": "sun-dust",
+  "space": "stars",
+  "underwater": "caustics",
+  "desert": "heat-haze",
+  "arctic": "ice-crystals",
+  "volcanic": "lava",
+  "galaxy": "galaxy"
 };
 
 export function getActiveThemeEffect(): ActiveThemeEffect {

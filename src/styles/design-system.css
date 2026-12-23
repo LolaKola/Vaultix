@@ -433,3 +433,48 @@ button:not(:disabled):active { transform:scale(.98); }
 .topbar-actions .ui-tooltip-host:focus-within {
   z-index:20;
 }
+
+
+/* Специальная обработка отдельных тем поверх общей дизайн-системы. */
+:root[data-theme="black"] .nav-item.active,
+:root[data-theme="black"] .icon-button:focus-visible {
+  box-shadow:0 0 16px var(--vx-accent-soft);
+}
+@keyframes vaultix-max-black-pulse {
+  0%,100% { box-shadow:0 0 0 0 transparent; }
+  50% { box-shadow:0 0 0 3px color-mix(in srgb,var(--vx-accent) 22%,transparent),0 0 20px var(--vx-accent-soft); }
+}
+:root[data-theme="max-black"] .nav-item:hover,
+:root[data-theme="max-black"] .primary-button:hover,
+:root[data-theme="max-black"] .icon-button:hover {
+  animation:vaultix-max-black-pulse 1.8s ease-in-out infinite;
+}
+:root[data-theme="minecraft"] .entries-panel,
+:root[data-theme="minecraft"] .details-panel,
+:root[data-theme="minecraft"] .stat-card {
+  border-width:2px !important;
+  border-radius:5px !important;
+}
+:root[data-theme="high-contrast"] .entries-panel,
+:root[data-theme="high-contrast"] .details-panel,
+:root[data-theme="high-contrast"] .settings-card,
+:root[data-theme="high-contrast"] .security-settings-card {
+  border:2px solid var(--vx-text) !important;
+}
+:root[data-theme="neon"] .entries-panel,
+:root[data-theme="neon"] .details-panel {
+  box-shadow:inset 0 0 0 1px var(--vx-accent-soft),0 0 22px var(--vx-accent-soft) !important;
+}
+:root[data-theme="glass"] .entries-panel,
+:root[data-theme="glass"] .details-panel,
+:root[data-theme="glass-panel"] .entries-panel,
+:root[data-theme="glass-panel"] .details-panel {
+  backdrop-filter:blur(10px) saturate(1.12);
+}
+@media(prefers-reduced-motion:reduce) {
+  :root[data-theme="max-black"] .nav-item:hover,
+  :root[data-theme="max-black"] .primary-button:hover,
+  :root[data-theme="max-black"] .icon-button:hover {
+    animation:none !important;
+  }
+}

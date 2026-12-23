@@ -46,7 +46,7 @@
     <div>
       <span class="theme-studio-eyebrow">PERSONALIZATION / 01</span>
       <h2 id="theme-studio-title">Оформление интерфейса</h2>
-      <p>45 цветовых систем для рабочего пространства Vaultix. Изменения применяются сразу и сохраняются локально.</p>
+      <p>{THEMES.length} цветовых систем для рабочего пространства Vaultix. Изменения применяются сразу и сохраняются локально.</p>
     </div>
     <div class="theme-current">
       <span class="theme-current-preview" style:background={currentTheme.gradient ?? currentTheme.background} style:--preview-accent={currentTheme.accent}></span>

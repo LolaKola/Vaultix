@@ -1,18 +1,25 @@
-// Tauri doesn't have a Node.js server to do proper SSR
-// so we use adapter-static with a fallback to index.html to put the site in SPA mode
-// See: https://svelte.dev/docs/kit/single-page-apps
-// See: https://v2.tauri.app/start/frontend/sveltekit/ for more info
+// Tauri не использует Node.js SSR, поэтому приложение работает в SPA-режиме.
 import adapter from "@sveltejs/adapter-static";
 import { vitePreprocess } from "@sveltejs/vite-plugin-svelte";
 
 /** @type {import('@sveltejs/kit').Config} */
 const config = {
   preprocess: vitePreprocess(),
+  // Предупреждение появляется внутри сгенерированного SvelteKit root, а не в коде приложения.
+  // Фильтруем только эту комбинацию; предупреждения в наших .svelte-файлах остаются видимыми.
+  compilerOptions: {
+    warningFilter: (warning) => {
+      const filename = warning.filename?.replaceAll("\\", "/") ?? "";
+      const generatedRoot = filename.endsWith(".svelte-kit/generated/root.svelte");
+
+      return !(warning.code === "const_tag_deprecated" && generatedRoot);
+    }
+  },
   kit: {
     adapter: adapter({
-      fallback: "index.html",
-    }),
-  },
+      fallback: "index.html"
+    })
+  }
 };
 
 export default config;

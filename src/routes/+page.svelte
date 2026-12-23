@@ -1,5 +1,6 @@
 
 <script lang="ts">
+  import { onMount } from "svelte";
   import VaultAccess from "$lib/features/auth/VaultAccess.svelte";
   import Button from "$lib/components/ui/Button.svelte";
   import IconButton from "$lib/components/ui/IconButton.svelte";
@@ -13,7 +14,8 @@
   import NotificationHost from "$lib/components/feedback/NotificationHost.svelte";
   import { APP_NAVIGATION, type AppSection } from "$lib/types/app";
   import { appState, notify } from "$lib/stores/app.svelte";
-  import { vaultState, favoriteCount, addDemoEntry, toggleFavorite } from "$lib/stores/vault.svelte";
+  import { vaultState, getFavoriteCount, addDemoEntry, toggleFavorite } from "$lib/stores/vault.svelte";
+  import { getAppInfo, getVaultStatus } from "$lib/services/commands";
   import { settingsState } from "$lib/stores/settings.svelte";
 
   // Вспомогательные поля формы остаются локальными и не содержат секретов.
@@ -28,6 +30,23 @@
     { value: "Игры", label: "Игры" },
     { value: "Социальные", label: "Социальные" }
   ];
+
+  let favoriteCount = $derived(getFavoriteCount());
+
+  // При запуске сверяем UI с реальным состоянием Rust Backend.
+  onMount(() => {
+    void Promise.all([getAppInfo(), getVaultStatus()])
+      .then(([appInfo, vaultStatus]) => {
+        appState.backend.appInfo = appInfo;
+        appState.backend.vaultStatus = vaultStatus;
+        appState.backend.error = null;
+      })
+      .catch((error: unknown) => {
+        appState.backend.error =
+          error instanceof Error ? error.message : "Не удалось связаться с Rust Backend";
+        notify(appState.backend.error, "error");
+      });
+  });
 
   let selectedEntry = $derived(
     vaultState.entries.find((entry) => entry.id === vaultState.selectedEntryId) ?? vaultState.entries[0]
@@ -242,7 +261,7 @@
               <strong>О приложении</strong>
               <span>Vaultix Password Manager</span>
             </div>
-            <span class="settings-value">v0.1.0</span>
+            <span class="settings-value">{appState.backend.appInfo ? `v${appState.backend.appInfo.version}` : "v0.1.0"}</span>
           </div>
         </section>
       {/if}

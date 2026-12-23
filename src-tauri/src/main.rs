@@ -1,6 +1,9 @@
-// Prevents additional console window on Windows in release, DO NOT REMOVE!!
+// Предотвращаем появление дополнительного консольного окна в release-сборке Windows.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
-    vaultix_lib::run()
+    if let Err(error) = vaultix_lib::run() {
+        eprintln!("Не удалось запустить Vaultix: {error}");
+        std::process::exit(1);
+    }
 }

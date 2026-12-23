@@ -74,9 +74,10 @@ export const vaultState = $state<VaultState>({
   ]
 });
 
-export const favoriteCount = $derived(
-  vaultState.entries.filter((entry) => entry.favorite).length
-);
+// Возвращаем производное значение через функцию: Svelte запрещает экспорт $derived из модуля.
+export function getFavoriteCount(): number {
+  return vaultState.entries.filter((entry) => entry.favorite).length;
+}
 
 // Переключаем избранное централизованно, не меняя исходный объект записи.
 export function toggleFavorite(entryId: number): void {

@@ -1,4 +1,5 @@
 import type { AppSection, ToastVariant } from "$lib/types/app";
+import type { AppInfoDto, VaultRuntimeStatusDto } from "$lib/types/ipc";
 
 // Общее состояние интерфейса. Модуль не хранит секреты или данные записей.
 export const appState = $state({
@@ -9,6 +10,11 @@ export const appState = $state({
     id: 0,
     message: "",
     variant: "success" as ToastVariant
+  },
+  backend: {
+    appInfo: null as AppInfoDto | null,
+    vaultStatus: null as VaultRuntimeStatusDto | null,
+    error: null as string | null
   }
 });
 

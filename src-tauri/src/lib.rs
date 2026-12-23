@@ -108,6 +108,10 @@ pub fn run() -> tauri::Result<()> {
             commands::categories::create_category,
             commands::categories::rename_category,
             commands::categories::delete_category,
+            commands::tags::list_tag_catalog,
+            commands::tags::create_tag_catalog,
+            commands::tags::update_tag_catalog,
+            commands::tags::delete_tag_catalog,
             commands::tags::rename_tag,
             commands::tags::delete_tag,
             commands::generator::generate_password

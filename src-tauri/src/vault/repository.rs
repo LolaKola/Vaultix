@@ -5,16 +5,17 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, pa
 
 use super::{
     models::{
-        EncryptedCategory, EncryptedCredential, SecuritySettings, VaultMetadata, VaultStorageState,
+        EncryptedCategory, EncryptedCredential, EncryptedTag, SecuritySettings, VaultMetadata, VaultStorageState,
     },
     validation::validate_schema,
 };
 
-const CURRENT_SCHEMA_VERSION: i64 = 3;
+const CURRENT_SCHEMA_VERSION: i64 = 4;
 
 const INITIAL_MIGRATION: &str = include_str!("../../migrations/0001_initial.sql");
 const ENVELOPE_MIGRATION: &str = include_str!("../../migrations/0002_envelope_records.sql");
 const SESSION_SECURITY_MIGRATION: &str = include_str!("../../migrations/0003_session_security.sql");
+const TAG_CATALOG_MIGRATION: &str = include_str!("../../migrations/0004_tag_catalog.sql");
 
 #[derive(Debug, Clone)]
 pub(super) struct VaultRepository {
@@ -445,6 +446,50 @@ impl VaultRepository {
         Ok(())
     }
 
+    /// Добавляем тег в независимый каталог; в SQLite записывается только ciphertext.
+    pub(super) fn insert_tag(&self, tag: &EncryptedTag) -> Result<()> {
+        ensure!(tag.payload_version == 1 && !tag.encrypted_payload.is_empty(), "Некорректный ciphertext тега");
+        let mut connection = self.open_existing_connection()?;
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        transaction.execute("INSERT INTO tags (id, encrypted_payload, payload_version, sort_order, created_at, updated_at) VALUES (?1, ?2, ?3, (SELECT COALESCE(MAX(sort_order) + 1, 0) FROM tags), ?4, ?5)", params![tag.id, tag.encrypted_payload, tag.payload_version, tag.created_at, tag.updated_at])?;
+        transaction.commit()?;
+        Ok(())
+    }
+
+    /// Получаем список зашифрованных тегов в пользовательском порядке.
+    pub(super) fn list_tags(&self) -> Result<Vec<EncryptedTag>> {
+        let connection = self.open_existing_connection()?;
+        validate_schema(&connection, CURRENT_SCHEMA_VERSION)?;
+        let mut statement = connection.prepare("SELECT id, encrypted_payload, payload_version, created_at, updated_at FROM tags ORDER BY sort_order ASC, created_at ASC, id ASC")?;
+        let rows = statement.query_map([], map_encrypted_tag)?;
+        let mut tags = Vec::new();
+        for row in rows { tags.push(row?); }
+        Ok(tags)
+    }
+
+    /// Атомарно обновляем связанные записи и сам тег либо удаляем тег из каталога.
+    pub(super) fn apply_tag_change(&self, replacements: &[EncryptedCredential], tag_update: Option<&EncryptedTag>, tag_delete_id: Option<&str>) -> Result<()> {
+        ensure!(tag_update.is_some() ^ tag_delete_id.is_some(), "Операция должна обновлять или удалять один тег");
+        let mut connection = self.open_existing_connection()?;
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        for entry in replacements {
+            ensure!(entry.payload_version == 2 && !entry.wrapped_dek.is_empty() && !entry.encrypted_payload.is_empty(), "Некорректный зашифрованный конверт записи");
+            let changed = transaction.execute("UPDATE entries SET record_type = ?2, wrapped_dek = ?3, encrypted_payload = ?4, payload_version = ?5, updated_at = ?6 WHERE id = ?1", params![entry.id, entry.record_type, entry.wrapped_dek, entry.encrypted_payload, entry.payload_version, entry.updated_at])?;
+            ensure!(changed == 1, "Запись не найдена при синхронизации тега");
+        }
+        if let Some(tag) = tag_update {
+            ensure!(tag.payload_version == 1 && !tag.encrypted_payload.is_empty(), "Некорректный ciphertext тега");
+            let changed = transaction.execute("UPDATE tags SET encrypted_payload = ?2, payload_version = ?3, updated_at = ?4 WHERE id = ?1", params![tag.id, tag.encrypted_payload, tag.payload_version, tag.updated_at])?;
+            ensure!(changed == 1, "Тег не найден для обновления");
+        }
+        if let Some(id) = tag_delete_id {
+            let changed = transaction.execute("DELETE FROM tags WHERE id = ?1", [id])?;
+            ensure!(changed == 1, "Тег не найден для удаления");
+        }
+        transaction.commit()?;
+        Ok(())
+    }
+
     /// Обновляем несколько зашифрованных записей в одной транзакции.
     pub(super) fn apply_entry_changes(&self, replacements: &[EncryptedCredential]) -> Result<()> {
         let mut connection = self.open_existing_connection()?;
@@ -503,6 +548,11 @@ fn map_encrypted_credential(row: &rusqlite::Row<'_>) -> rusqlite::Result<Encrypt
         created_at: row.get(5)?,
         updated_at: row.get(6)?,
     })
+}
+
+/// Десериализуем ciphertext и технические поля глобального тега.
+fn map_encrypted_tag(row: &rusqlite::Row<'_>) -> rusqlite::Result<EncryptedTag> {
+    Ok(EncryptedTag { id: row.get(0)?, encrypted_payload: row.get(1)?, payload_version: row.get(2)?, created_at: row.get(3)?, updated_at: row.get(4)? })
 }
 
 /// Десериализуем только ciphertext и технические поля пользовательской категории.
@@ -566,6 +616,15 @@ fn apply_migrations(connection: &mut Connection) -> Result<()> {
     if version == 2 {
         let transaction = connection.transaction()?;
         transaction.execute_batch(SESSION_SECURITY_MIGRATION)?;
+        // Сначала фиксируем версию 3; версия 4 выставляется только после создания tags.
+        transaction.pragma_update(None, "user_version", 3_i64)?;
+        transaction.commit()?;
+        version = 3;
+    }
+
+    if version == 3 {
+        let transaction = connection.transaction()?;
+        transaction.execute_batch(TAG_CATALOG_MIGRATION)?;
         transaction.pragma_update(None, "user_version", CURRENT_SCHEMA_VERSION)?;
         transaction.commit()?;
         version = CURRENT_SCHEMA_VERSION;
@@ -582,7 +641,7 @@ fn apply_migrations(connection: &mut Connection) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::{
-        CURRENT_SCHEMA_VERSION, ENVELOPE_MIGRATION, INITIAL_MIGRATION, SESSION_SECURITY_MIGRATION,
+        CURRENT_SCHEMA_VERSION, ENVELOPE_MIGRATION, INITIAL_MIGRATION, SESSION_SECURITY_MIGRATION, TAG_CATALOG_MIGRATION,
         apply_migrations,
     };
 
@@ -672,6 +731,7 @@ mod tests {
         assert_eq!(wrapped_dek_exists, 1);
         assert!(ENVELOPE_MIGRATION.contains("wrapped_dek BLOB"));
         assert!(SESSION_SECURITY_MIGRATION.contains("CREATE TABLE security_settings"));
+        assert!(TAG_CATALOG_MIGRATION.contains("CREATE TABLE tags"));
 
         Ok(())
     }

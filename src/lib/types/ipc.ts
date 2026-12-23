@@ -105,6 +105,11 @@ export type DeleteCategoryRequestDto = {
   reassignTo: string;
 };
 
+export type TagCatalogDto = CredentialTagDto & { createdAt: number; updatedAt: number };
+export type CreateTagCatalogRequestDto = Omit<TagCatalogDto, "id" | "createdAt" | "updatedAt">;
+export type UpdateTagCatalogRequestDto = CredentialTagDto;
+export type TagCatalogIdRequestDto = { id: string };
+
 export type RenameTagRequestDto = { id: string; name: string };
 export type DeleteTagRequestDto = { id: string };
 

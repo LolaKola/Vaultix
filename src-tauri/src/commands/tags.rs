@@ -1,7 +1,7 @@
 use anyhow::Result;
 
 use crate::{
-    core::dto::{DeleteTagRequestDto, RenameTagRequestDto},
+    core::dto::{CreateTagCatalogRequestDto, DeleteTagRequestDto, RenameTagRequestDto, TagCatalogDto, TagCatalogIdRequestDto, UpdateTagCatalogRequestDto},
     vault::manager::VaultManager,
 };
 
@@ -35,4 +35,32 @@ pub async fn delete_tag(
 ) -> Result<usize, String> {
     let manager = manager.inner().clone();
     run_blocking(move || manager.delete_tag(request), "удалить тег").await
+}
+
+/// Возвращаем каталог тегов текущего разблокированного Vault.
+#[tauri::command]
+pub async fn list_tag_catalog(manager: tauri::State<'_, VaultManager>) -> Result<Vec<TagCatalogDto>, String> {
+    let manager = manager.inner().clone();
+    run_blocking(move || manager.list_tag_catalog(), "получить каталог тегов").await
+}
+
+/// Создаём тег без привязки к записи.
+#[tauri::command]
+pub async fn create_tag_catalog(manager: tauri::State<'_, VaultManager>, request: CreateTagCatalogRequestDto) -> Result<TagCatalogDto, String> {
+    let manager = manager.inner().clone();
+    run_blocking(move || manager.create_tag_catalog(request), "создать тег").await
+}
+
+/// Обновляем название и палитру тега с синхронизацией связанных записей.
+#[tauri::command]
+pub async fn update_tag_catalog(manager: tauri::State<'_, VaultManager>, request: UpdateTagCatalogRequestDto) -> Result<TagCatalogDto, String> {
+    let manager = manager.inner().clone();
+    run_blocking(move || manager.update_tag_catalog(request), "обновить тег").await
+}
+
+/// Удаляем тег из каталога и связанных записей.
+#[tauri::command]
+pub async fn delete_tag_catalog(manager: tauri::State<'_, VaultManager>, request: TagCatalogIdRequestDto) -> Result<usize, String> {
+    let manager = manager.inner().clone();
+    run_blocking(move || manager.delete_tag_catalog(request), "удалить тег").await
 }

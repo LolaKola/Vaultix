@@ -34,6 +34,10 @@
     deleteCategory,
     renameTag,
     deleteTag,
+    listTagCatalog,
+    createTagCatalog,
+    updateTagCatalog,
+    deleteTagCatalog,
     generatePassword,
     lockVault,
     getSecuritySettings,
@@ -50,6 +54,7 @@
   } from "$lib/services/vault.service";
   import type {
     CategoryDto,
+    TagCatalogDto,
     CredentialPayloadDto,
     CredentialRecordType,
     SecuritySettingsDto,
@@ -85,6 +90,14 @@
   let newCategoryName = $state("");
   let showCreateCategoryModal = $state(false);
   let customCategories = $state<CategoryDto[]>([]);
+  let tagCatalog = $state<TagCatalogDto[]>([]);
+  let showTagCatalog = $state(false);
+  let newCatalogTagName = $state("");
+  let newCatalogTagTextColor = $state("#e6efff");
+  let newCatalogTagBackgroundColor = $state("#263b5b");
+  let newCatalogTagBorderColor = $state("#4c78b8");
+  let isSavingCatalogTag = $state(false);
+  let editingCatalogTagId = $state("");
   let isSavingSecuritySettings = $state(false);
   let autoLockMinutesOption = $state("5");
   let clipboardClearSecondsOption = $state("30");
@@ -147,6 +160,73 @@
 
   async function refreshCategories(): Promise<void> {
     customCategories = await listCategories();
+  }
+
+  async function refreshTagCatalog(): Promise<void> {
+    tagCatalog = await listTagCatalog();
+  }
+
+  async function saveCatalogTag(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (isSavingCatalogTag) return;
+    isSavingCatalogTag = true;
+    try {
+      if (editingCatalogTagId) {
+        const existing = tagCatalog.find((tag) => tag.id === editingCatalogTagId);
+        if (!existing) throw new Error("Тег больше не существует");
+        await updateTagCatalog({
+          id: existing.id,
+          name: newCatalogTagName.trim(),
+          textColor: newCatalogTagTextColor,
+          backgroundColor: newCatalogTagBackgroundColor,
+          borderColor: newCatalogTagBorderColor
+        });
+        notify("Тег и его оформление обновлены");
+      } else {
+        await createTagCatalog({
+          name: newCatalogTagName.trim(),
+          textColor: newCatalogTagTextColor,
+          backgroundColor: newCatalogTagBackgroundColor,
+          borderColor: newCatalogTagBorderColor
+        });
+        notify("Тег добавлен в глобальный каталог");
+      }
+      await Promise.all([refreshTagCatalog(), refreshEntries()]);
+      resetCatalogTagForm();
+    } catch (error: unknown) {
+      notify(error instanceof Error ? error.message : "Не удалось сохранить тег", "error");
+    } finally {
+      isSavingCatalogTag = false;
+    }
+  }
+
+  function editCatalogTag(tag: TagCatalogDto): void {
+    editingCatalogTagId = tag.id;
+    newCatalogTagName = tag.name;
+    newCatalogTagTextColor = tag.textColor;
+    newCatalogTagBackgroundColor = tag.backgroundColor;
+    newCatalogTagBorderColor = tag.borderColor;
+    showTagCatalog = true;
+  }
+
+  function resetCatalogTagForm(): void {
+    editingCatalogTagId = "";
+    newCatalogTagName = "";
+    newCatalogTagTextColor = "#e6efff";
+    newCatalogTagBackgroundColor = "#263b5b";
+    newCatalogTagBorderColor = "#4c78b8";
+  }
+
+  async function removeCatalogTag(id: string): Promise<void> {
+    if (!window.confirm("Удалить тег из каталога и всех связанных записей?")) return;
+    try {
+      const affected = await deleteTagCatalog(id);
+      await Promise.all([refreshTagCatalog(), refreshEntries()]);
+      notify(`Тег удалён. Обновлено записей: ${affected}`);
+      if (editingCatalogTagId === id) resetCatalogTagForm();
+    } catch (error: unknown) {
+      notify(error instanceof Error ? error.message : "Не удалось удалить тег", "error");
+    }
   }
 
   // При запуске загружаем состояние Vault и настройки реальной безопасности.
@@ -311,11 +391,12 @@
         applySecuritySettingsToUi(securitySettings);
 
         if (vaultStatus.unlocked) {
-          await Promise.all([refreshEntries(), refreshCategories()]);
+          await Promise.all([refreshEntries(), refreshCategories(), refreshTagCatalog()]);
           scheduleIdleLock();
         } else {
           setVaultEntries([]);
           customCategories = [];
+          tagCatalog = [];
         }
       })
       .catch((error: unknown) => {
@@ -359,6 +440,8 @@
     appState.backend.vaultStatus = status;
     setVaultEntries([]);
     customCategories = [];
+    tagCatalog = [];
+    resetCatalogTagForm();
     resetEntryForm();
     appState.showVaultAccess = true;
     appState.showCreateModal = false;
@@ -378,7 +461,7 @@
     await emit("vaultix://vault-unlocked", status);
 
     try {
-      await Promise.all([refreshEntries(), refreshCategories()]);
+      await Promise.all([refreshEntries(), refreshCategories(), refreshTagCatalog()]);
     } catch (error: unknown) {
       notify(error instanceof Error ? error.message : "Не удалось загрузить записи и категории", "error");
     }
@@ -568,6 +651,19 @@
 
   async function handleRenameTag(id: string, name: string): Promise<void> {
     try {
+      const catalogTag = tagCatalog.find((tag) => tag.id === id);
+      if (catalogTag) {
+        await updateTagCatalog({
+          id,
+          name,
+          textColor: catalogTag.textColor,
+          backgroundColor: catalogTag.backgroundColor,
+          borderColor: catalogTag.borderColor
+        });
+        await Promise.all([refreshTagCatalog(), refreshEntries()]);
+        notify("Тег переименован в каталоге и связанных записях");
+        return;
+      }
       const affected = await renameTag(id, name);
       await refreshEntries();
       notify(`Тег переименован в ${affected} записях`);
@@ -579,9 +675,12 @@
   async function handleDeleteTag(id: string): Promise<void> {
     if (!id) return;
     try {
-      const affected = await deleteTag(id);
-      await refreshEntries();
-      notify(`Тег удалён из ${affected} записей`);
+      const catalogTag = tagCatalog.some((tag) => tag.id === id);
+      const affected = catalogTag
+        ? await deleteTagCatalog(id)
+        : await deleteTag(id);
+      await Promise.all([refreshTagCatalog(), refreshEntries()]);
+      notify(`Тег удалён из каталога и ${affected} записей`);
     } catch (error: unknown) {
       notify(error instanceof Error ? error.message : "Не удалось удалить тег", "error");
     }
@@ -598,11 +697,13 @@
       ).values()
     );
     return names.map((name) => ({
-      id: existing.find((tag) => tag.name.toLocaleLowerCase() === name.toLocaleLowerCase())?.id ?? crypto.randomUUID(),
+      id: tagCatalog.find((tag) => tag.name.toLocaleLowerCase() === name.toLocaleLowerCase())?.id
+        ?? existing.find((tag) => tag.name.toLocaleLowerCase() === name.toLocaleLowerCase())?.id
+        ?? crypto.randomUUID(),
       name,
-      textColor: tagTextColor,
-      backgroundColor: tagBackgroundColor,
-      borderColor: tagBorderColor
+      textColor: tagCatalog.find((tag) => tag.name.toLocaleLowerCase() === name.toLocaleLowerCase())?.textColor ?? tagTextColor,
+      backgroundColor: tagCatalog.find((tag) => tag.name.toLocaleLowerCase() === name.toLocaleLowerCase())?.backgroundColor ?? tagBackgroundColor,
+      borderColor: tagCatalog.find((tag) => tag.name.toLocaleLowerCase() === name.toLocaleLowerCase())?.borderColor ?? tagBorderColor
     }));
   }
 
@@ -864,6 +965,45 @@
             onOpenGenerator={() => selectSection("generator")}
           />
         {/if}
+
+        <section class="tag-catalog-panel">
+          <div class="tag-catalog-heading">
+            <div>
+              <strong>Глобальный каталог тегов</strong>
+              <span>{tagCatalog.length} тегов · теги можно создавать без привязки к записям</span>
+            </div>
+            <Button class="secondary-button" variant="secondary" onclick={() => showTagCatalog = !showTagCatalog}>
+              {showTagCatalog ? "Скрыть" : "Управлять тегами"}
+            </Button>
+          </div>
+          {#if showTagCatalog}
+            <form class="tag-catalog-form" onsubmit={saveCatalogTag}>
+              <Input id="catalog-tag-name" name="tagName" bind:value={newCatalogTagName} label="Название тега" placeholder="Например, Работа" required maxLength={32}/>
+              <label>Текст <input type="color" bind:value={newCatalogTagTextColor}/></label>
+              <label>Фон <input type="color" bind:value={newCatalogTagBackgroundColor}/></label>
+              <label>Граница <input type="color" bind:value={newCatalogTagBorderColor}/></label>
+              <Button class="primary-button" type="submit" disabled={isSavingCatalogTag || !newCatalogTagName.trim()}>
+                {isSavingCatalogTag ? "Сохранение..." : editingCatalogTagId ? "Сохранить тег" : "Создать тег"}
+              </Button>
+              {#if editingCatalogTagId}
+                <Button class="secondary-button" variant="secondary" type="button" onclick={resetCatalogTagForm}>Отмена</Button>
+              {/if}
+            </form>
+            <div class="tag-catalog-list">
+              {#each tagCatalog as tag (tag.id)}
+                <div class="tag-catalog-item">
+                  <span class="tag-catalog-chip" style:color={tag.textColor} style:background-color={tag.backgroundColor} style:border-color={tag.borderColor}>{tag.name}</span>
+                  <span class="tag-catalog-date">{new Date(tag.updatedAt * 1000).toLocaleDateString()}</span>
+                  <button type="button" onclick={() => editCatalogTag(tag)}>Изменить</button>
+                  <button type="button" class="danger" onclick={() => removeCatalogTag(tag.id)}>Удалить</button>
+                </div>
+              {/each}
+              {#if tagCatalog.length === 0}
+                <p class="tag-catalog-empty">Каталог пуст. Создайте первый тег — он сохранится даже без записей.</p>
+              {/if}
+            </div>
+          {/if}
+        </section>
 
         <VaultLayout
           entries={vaultState.entries}
@@ -1268,4 +1408,21 @@
     border-color: var(--vx-accent);
     background: rgba(87, 152, 255, .1);
   }
+
+  .tag-catalog-panel { margin: 0 0 18px; padding: 14px; border: 1px solid var(--vx-border); border-radius: 10px; background: var(--vx-panel, #1a202a); }
+  .tag-catalog-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .tag-catalog-heading > div { display: flex; flex-direction: column; gap: 4px; }
+  .tag-catalog-heading strong { color: var(--vx-text); font-size: 12px; }
+  .tag-catalog-heading span, .tag-catalog-date, .tag-catalog-empty { color: var(--vx-text-muted); font-size: 10px; }
+  .tag-catalog-form { display: flex; align-items: end; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+  .tag-catalog-form > label { display: flex; align-items: center; gap: 6px; color: var(--vx-text-secondary); font-size: 10px; }
+  .tag-catalog-form input[type="color"] { width: 30px; height: 28px; padding: 1px; border: 1px solid var(--vx-border); border-radius: 5px; background: transparent; }
+  .tag-catalog-list { display: flex; flex-direction: column; gap: 7px; margin-top: 12px; }
+  .tag-catalog-item { display: flex; align-items: center; gap: 9px; padding: 7px 0; border-top: 1px solid var(--vx-border); }
+  .tag-catalog-chip { padding: 3px 8px; border: 1px solid; border-radius: 999px; font-size: 10px; }
+  .tag-catalog-date { margin-right: auto; }
+  .tag-catalog-item button { padding: 5px 8px; border: 1px solid var(--vx-border); border-radius: 6px; color: var(--vx-text-secondary); background: transparent; cursor: pointer; font: inherit; font-size: 10px; }
+  .tag-catalog-item button.danger { color: #ef7777; }
+  .tag-catalog-empty { margin: 4px 0; }
+  @media (max-width: 640px) { .tag-catalog-heading { align-items: flex-start; flex-direction: column; } .tag-catalog-item { flex-wrap: wrap; } }
 </style>

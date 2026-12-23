@@ -41,6 +41,16 @@ pub(super) struct EncryptedCategory {
     pub(super) updated_at: i64,
 }
 
+/// Зашифрованная запись независимого каталога тегов.
+#[derive(Debug, Clone)]
+pub(super) struct EncryptedTag {
+    pub(super) id: String,
+    pub(super) encrypted_payload: Vec<u8>,
+    pub(super) payload_version: i64,
+    pub(super) created_at: i64,
+    pub(super) updated_at: i64,
+}
+
 /// Настройки авто-блокировки и очистки буфера. В SQLite не содержится секретов.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct SecuritySettings {

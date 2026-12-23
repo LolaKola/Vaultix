@@ -11,6 +11,7 @@ use zeroize::Zeroizing;
 use crate::{
     core::dto::{
         CategoryDto, CreateCategoryRequestDto, CreateCredentialRequestDto, CreateVaultRequestDto,
+        CredentialTagDto, CreateTagCatalogRequestDto, TagCatalogDto, TagCatalogIdRequestDto, UpdateTagCatalogRequestDto,
         CredentialIdRequestDto, CredentialPayloadDto, CredentialRecordDto,
         DeleteCategoryRequestDto, DeleteTagRequestDto, RenameCategoryRequestDto,
         RenameTagRequestDto, SaveSecuritySettingsRequestDto, SearchCredentialsRequestDto,
@@ -26,13 +27,14 @@ use crate::{
 
 use super::{
     models::{
-        EncryptedCategory, EncryptedCredential, SecuritySettings, VaultMetadata, VaultStorageState,
+        EncryptedCategory, EncryptedCredential, EncryptedTag, SecuritySettings, VaultMetadata, VaultStorageState,
     },
     repository::VaultRepository,
 };
 
 const VAULT_FORMAT_VERSION: i64 = 1;
 const CATEGORY_PAYLOAD_VERSION: i64 = 1;
+const TAG_PAYLOAD_VERSION: i64 = 1;
 
 /// Данные, которые используются для проверки мастер-пароля.
 /// Они не содержат пользовательских данных.
@@ -694,6 +696,93 @@ impl VaultManager {
         Ok(affected)
     }
 
+    /// Загружаем независимый каталог тегов только после разблокировки Vault.
+    pub fn list_tag_catalog(&self) -> Result<Vec<TagCatalogDto>> {
+        let _operation = self.lock_operation()?;
+        let master_key = self.active_master_key()?;
+        self.repository.list_tags()?.into_iter().map(|tag| decrypt_tag_catalog(&master_key, tag)).collect()
+    }
+
+    /// Создаём тег независимо от записей; название и палитра сразу шифруются Master Key.
+    pub fn create_tag_catalog(&self, request: CreateTagCatalogRequestDto) -> Result<TagCatalogDto> {
+        let _transition = self.lock_session_transition()?;
+        let tag = CredentialTagDto { id: generate_record_id()?, name: request.name.trim().to_owned(), text_color: request.text_color, background_color: request.background_color, border_color: request.border_color };
+        validate_catalog_tag(&tag)?;
+        let master_key = self.active_master_key()?;
+        for encrypted in self.repository.list_tags()? {
+            let existing = decrypt_tag_payload(&master_key, encrypted)?;
+            ensure!(existing.name.to_lowercase() != tag.name.to_lowercase(), "Тег с таким названием уже существует");
+        }
+        let timestamp = current_unix_timestamp()?;
+        let plaintext = Zeroizing::new(serde_json::to_vec(&tag)?);
+        let encrypted_payload = crypto::encrypt(&master_key, plaintext.as_slice(), &tag_aad(&tag.id))?;
+        self.repository.insert_tag(&EncryptedTag { id: tag.id.clone(), encrypted_payload, payload_version: TAG_PAYLOAD_VERSION, created_at: timestamp, updated_at: timestamp })?;
+        Ok(TagCatalogDto { id: tag.id, name: tag.name, text_color: tag.text_color, background_color: tag.background_color, border_color: tag.border_color, created_at: timestamp, updated_at: timestamp })
+    }
+
+    /// Обновляем название и палитру тега, атомарно синхронизируя все связанные записи.
+    pub fn update_tag_catalog(&self, request: UpdateTagCatalogRequestDto) -> Result<TagCatalogDto> {
+        let _transition = self.lock_session_transition()?;
+        validate_record_id(&request.id)?;
+        let replacement_payload = CredentialTagDto { id: request.id.clone(), name: request.name.trim().to_owned(), text_color: request.text_color, background_color: request.background_color, border_color: request.border_color };
+        validate_catalog_tag(&replacement_payload)?;
+        let master_key = self.active_master_key()?;
+        let mut selected: Option<EncryptedTag> = None;
+        for encrypted in self.repository.list_tags()? {
+            let existing = decrypt_tag_payload(&master_key, encrypted.clone())?;
+            if encrypted.id == request.id { selected = Some(encrypted); }
+            else { ensure!(existing.name.to_lowercase() != replacement_payload.name.to_lowercase(), "Тег с таким названием уже существует"); }
+        }
+        let existing = selected.context("Тег не найден в глобальном каталоге")?;
+        let timestamp = current_unix_timestamp()?.max(existing.updated_at);
+        let plaintext = Zeroizing::new(serde_json::to_vec(&replacement_payload)?);
+        let encrypted_payload = crypto::encrypt(&master_key, plaintext.as_slice(), &tag_aad(&request.id))?;
+        let encrypted_tag = EncryptedTag { id: request.id.clone(), encrypted_payload, payload_version: TAG_PAYLOAD_VERSION, created_at: existing.created_at, updated_at: timestamp };
+        let mut replacements = Vec::new();
+        for encrypted in self.repository.list_entries()? {
+            let mut record = decrypt_credential(&master_key, encrypted.clone())?;
+            let mut changed = false;
+            for tag in &mut record.payload.tags {
+                if tag.id == request.id {
+                    tag.name = replacement_payload.name.clone();
+                    tag.text_color = replacement_payload.text_color.clone();
+                    tag.background_color = replacement_payload.background_color.clone();
+                    tag.border_color = replacement_payload.border_color.clone();
+                    changed = true;
+                }
+            }
+            if changed {
+                let plaintext = Zeroizing::new(serde_json::to_vec(&record.payload)?);
+                let (wrapped_dek, encrypted_payload) = envelope::seal_record(&master_key, &encrypted.id, &record.payload.record_type, plaintext.as_slice())?;
+                replacements.push(EncryptedCredential { id: encrypted.id, record_type: record.payload.record_type.clone(), wrapped_dek, encrypted_payload, payload_version: RECORD_PAYLOAD_VERSION, created_at: encrypted.created_at, updated_at: current_unix_timestamp()?.max(encrypted.updated_at) });
+            }
+        }
+        self.repository.apply_tag_change(&replacements, Some(&encrypted_tag), None)?;
+        Ok(TagCatalogDto { id: request.id, name: replacement_payload.name, text_color: replacement_payload.text_color, background_color: replacement_payload.background_color, border_color: replacement_payload.border_color, created_at: existing.created_at, updated_at: timestamp })
+    }
+
+    /// Удаляем тег из каталога и связанных записей одной транзакцией.
+    pub fn delete_tag_catalog(&self, request: TagCatalogIdRequestDto) -> Result<usize> {
+        let _transition = self.lock_session_transition()?;
+        validate_record_id(&request.id)?;
+        let master_key = self.active_master_key()?;
+        let exists = self.repository.list_tags()?.into_iter().any(|tag| tag.id == request.id);
+        ensure!(exists, "Тег не найден в глобальном каталоге");
+        let mut replacements = Vec::new();
+        let mut affected = 0usize;
+        for encrypted in self.repository.list_entries()? {
+            let mut record = decrypt_credential(&master_key, encrypted.clone())?;
+            let previous = record.payload.tags.len();
+            record.payload.tags.retain(|tag| tag.id != request.id);
+            if previous == record.payload.tags.len() { continue; }
+            let plaintext = Zeroizing::new(serde_json::to_vec(&record.payload)?);
+            let (wrapped_dek, encrypted_payload) = envelope::seal_record(&master_key, &encrypted.id, &record.payload.record_type, plaintext.as_slice())?;
+            replacements.push(EncryptedCredential { id: encrypted.id, record_type: record.payload.record_type.clone(), wrapped_dek, encrypted_payload, payload_version: RECORD_PAYLOAD_VERSION, created_at: encrypted.created_at, updated_at: current_unix_timestamp()?.max(encrypted.updated_at) });
+            affected += 1;
+        }
+        self.repository.apply_tag_change(&replacements, None, Some(&request.id))?;
+        Ok(affected)
+    }
     /// Создаём запись с независимым DEK. В SQLite попадают только конверты и технические поля.
     pub fn create_credential(
         &self,
@@ -1020,6 +1109,35 @@ fn decrypt_category(
         created_at: category.created_at,
         updated_at: category.updated_at,
     })
+}
+
+/// AAD отделяет ciphertext каждого глобального тега.
+fn tag_aad(id: &str) -> Vec<u8> { format!("vaultix:tag:{id}:v1").into_bytes() }
+
+/// Проверяем формат, длину и палитру глобального тега.
+fn validate_catalog_tag(tag: &CredentialTagDto) -> Result<()> {
+    ensure!(!tag.name.trim().is_empty() && tag.name.chars().count() <= 32, "Название тега должно содержать от 1 до 32 символов");
+    ensure!(!tag.name.chars().any(char::is_control), "Название тега содержит управляющие символы");
+    validate_hex_color(&tag.text_color)?;
+    validate_hex_color(&tag.background_color)?;
+    validate_hex_color(&tag.border_color)?;
+    Ok(())
+}
+
+/// Расшифровываем payload с проверкой ID и версии.
+fn decrypt_tag_payload(master_key: &[u8; DERIVED_KEY_LENGTH], encrypted: EncryptedTag) -> Result<CredentialTagDto> {
+    ensure!(encrypted.payload_version == TAG_PAYLOAD_VERSION, "Версия тега не поддерживается");
+    let plaintext = crypto::decrypt(master_key, &encrypted.encrypted_payload, &tag_aad(&encrypted.id))?;
+    let tag: CredentialTagDto = serde_json::from_slice(&plaintext).context("Повреждён payload глобального тега")?;
+    ensure!(tag.id == encrypted.id, "ID глобального тега не совпадает с authenticated payload");
+    validate_catalog_tag(&tag)?;
+    Ok(tag)
+}
+
+/// Публичный DTO создаётся только после успешной проверки ciphertext.
+fn decrypt_tag_catalog(master_key: &[u8; DERIVED_KEY_LENGTH], encrypted: EncryptedTag) -> Result<TagCatalogDto> {
+    let tag = decrypt_tag_payload(master_key, encrypted.clone())?;
+    Ok(TagCatalogDto { id: tag.id, name: tag.name, text_color: tag.text_color, background_color: tag.background_color, border_color: tag.border_color, created_at: encrypted.created_at, updated_at: encrypted.updated_at })
 }
 
 /// ID создаётся из 128 случайных бит и передаётся в SQLite как hex-строка.

@@ -9,6 +9,9 @@ import type {
   RenameCategoryRequestDto,
   RenameTagRequestDto,
   DeleteTagRequestDto,
+  TagCatalogDto,
+  CreateTagCatalogRequestDto,
+  UpdateTagCatalogRequestDto,
   CreateVaultRequestDto,
   CredentialPayloadDto,
   CredentialRecordDto,
@@ -37,6 +40,10 @@ type CommandResultMap = {
   create_category: CategoryDto;
   rename_category: CategoryDto;
   delete_category: void;
+  list_tag_catalog: TagCatalogDto[];
+  create_tag_catalog: TagCatalogDto;
+  update_tag_catalog: TagCatalogDto;
+  delete_tag_catalog: number;
   rename_tag: number;
   delete_tag: number;
   get_security_settings: SecuritySettingsDto;
@@ -207,6 +214,26 @@ export function renameTag(id: string, name: string): Promise<number> {
 export function deleteTag(id: string): Promise<number> {
   const request: DeleteTagRequestDto = { id };
   return invokeCommand("delete_tag", { request });
+}
+
+/// Загружаем полный каталог тегов, включая теги без записей.
+export function listTagCatalog(): Promise<TagCatalogDto[]> {
+  return invokeCommand("list_tag_catalog");
+}
+
+/// Создаём тег независимо от записи.
+export function createTagCatalog(request: CreateTagCatalogRequestDto): Promise<TagCatalogDto> {
+  return invokeCommand("create_tag_catalog", { request });
+}
+
+/// Изменяем название и палитру глобального тега.
+export function updateTagCatalog(request: UpdateTagCatalogRequestDto): Promise<TagCatalogDto> {
+  return invokeCommand("update_tag_catalog", { request });
+}
+
+/// Удаляем тег и все его привязки.
+export function deleteTagCatalog(id: string): Promise<number> {
+  return invokeCommand("delete_tag_catalog", { request: { id } });
 }
 
 /// Загружаем настройки автоблокировки и срока очистки clipboard.

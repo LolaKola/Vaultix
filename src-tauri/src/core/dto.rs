@@ -198,6 +198,44 @@ pub struct DeleteTagRequestDto {
     pub id: String,
 }
 
+/// Тег глобального каталога после расшифрования в активной сессии.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TagCatalogDto {
+    pub id: String,
+    pub name: String,
+    pub text_color: String,
+    pub background_color: String,
+    pub border_color: String,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateTagCatalogRequestDto {
+    pub name: String,
+    pub text_color: String,
+    pub background_color: String,
+    pub border_color: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateTagCatalogRequestDto {
+    pub id: String,
+    pub name: String,
+    pub text_color: String,
+    pub background_color: String,
+    pub border_color: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TagCatalogIdRequestDto {
+    pub id: String,
+}
+
 /// Настройки безопасности не содержат пользовательских секретов.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

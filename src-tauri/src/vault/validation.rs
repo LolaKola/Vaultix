@@ -27,6 +27,7 @@ pub(super) fn validate_schema(connection: &Connection, expected_schema_version: 
         "entries",
         "categories",
         "security_settings",
+        "tags",
     ] {
         ensure!(
             tables.contains(required_table),
@@ -101,6 +102,16 @@ pub(super) fn validate_schema(connection: &Connection, expected_schema_version: 
             category_columns.contains(required_column),
             "В таблице categories отсутствует обязательный столбец: {required_column}"
         );
+    }
+
+    let mut tag_statement = connection.prepare("PRAGMA table_info(tags)")?;
+    let tag_rows = tag_statement.query_map([], |row| row.get::<_, String>(1))?;
+    let mut tag_columns = HashSet::new();
+    for column in tag_rows {
+        tag_columns.insert(column?);
+    }
+    for required_column in ["id", "encrypted_payload", "payload_version", "sort_order", "created_at", "updated_at"] {
+        ensure!(tag_columns.contains(required_column), "В таблице tags отсутствует обязательный столбец: {required_column}");
     }
 
     let integrity_result: String =

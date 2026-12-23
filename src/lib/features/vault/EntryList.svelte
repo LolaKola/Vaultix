@@ -76,7 +76,17 @@
         <button type="button" class="entry-select" aria-pressed={selectedEntryId === entry.id} onclick={() => selectEntry(entry.id)}>
           <span class="entry-name">
             <CredentialIcon class="entry-logo" icon={entry.icon ?? ""} iconUrl={entry.displayIconUrl || entry.iconUrl || ""} initials={entry.initials} color={entry.color}/>
-            <span class="entry-text"><strong>{entry.title}</strong><small>{entry.username}</small></span>
+            <span class="entry-text">
+              <strong style:color={entry.titleStyle?.color ?? "#f4f7fb"} style:background-color={entry.titleStyle?.background ?? "transparent"} style:font-weight={entry.titleStyle?.bold ? "700" : "600"} style:font-style={entry.titleStyle?.italic ? "italic" : "normal"} style:text-decoration={entry.titleStyle?.underline ? "underline" : "none"}>{entry.title}</strong>
+              <small>{entry.username}</small>
+              {#if entry.tags?.length}
+                <span class="entry-tags">
+                  {#each entry.tags as tag (tag.id)}
+                    <span style:color={tag.textColor} style:background-color={tag.backgroundColor} style:border-color={tag.borderColor}>{tag.name}</span>
+                  {/each}
+                </span>
+              {/if}
+            </span>
           </span>
           <span class="entry-category">
             <span class={`category-dot ${categoryClass(entry.category)}`}></span>
@@ -114,3 +124,8 @@
     <span class="sync-label"><span></span> Зашифрованное хранилище</span>
   </div>
 </section>
+
+<style>
+  .entry-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+  .entry-tags span { width: fit-content; padding: 2px 6px; border: 1px solid; border-radius: 999px; font-size: 8px; line-height: 1.4; }
+</style>

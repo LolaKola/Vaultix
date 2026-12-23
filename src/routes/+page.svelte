@@ -67,6 +67,15 @@
   let newRecordType = $state<string>("login");
   let newIcon = $state("🌐");
   let newIconUrl = $state("");
+  let newTags = $state("");
+  let tagTextColor = $state("#e6efff");
+  let tagBackgroundColor = $state("#263b5b");
+  let tagBorderColor = $state("#4c78b8");
+  let titleBold = $state(false);
+  let titleItalic = $state(false);
+  let titleUnderline = $state(false);
+  let titleColor = $state("#f4f7fb");
+  let titleBackground = $state("#1b2432");
   let editingEntryId = $state<string | null>(null);
   let isSavingEntry = $state(false);
   let isGeneratingEntryPassword = $state(false);
@@ -423,6 +432,15 @@
     newRecordType = "login";
     newIcon = "🌐";
     newIconUrl = "";
+    newTags = "";
+    tagTextColor = "#e6efff";
+    tagBackgroundColor = "#263b5b";
+    tagBorderColor = "#4c78b8";
+    titleBold = false;
+    titleItalic = false;
+    titleUnderline = false;
+    titleColor = "#f4f7fb";
+    titleBackground = "#1b2432";
     editingEntryId = null;
   }
 
@@ -444,6 +462,16 @@
       newRecordType = entry.recordType;
       newIcon = entry.icon || "🌐";
       newIconUrl = entry.iconUrl || "";
+      newTags = (entry.tags ?? []).map((tag) => tag.name).join(", ");
+      const firstTag = entry.tags?.[0];
+      tagTextColor = firstTag?.textColor ?? "#e6efff";
+      tagBackgroundColor = firstTag?.backgroundColor ?? "#263b5b";
+      tagBorderColor = firstTag?.borderColor ?? "#4c78b8";
+      titleBold = entry.titleStyle?.bold ?? false;
+      titleItalic = entry.titleStyle?.italic ?? false;
+      titleUnderline = entry.titleStyle?.underline ?? false;
+      titleColor = entry.titleStyle?.color ?? "#f4f7fb";
+      titleBackground = entry.titleStyle?.background ?? "#1b2432";
       editingEntryId = entry.id;
     }
     appState.showCreateModal = true;
@@ -536,6 +564,35 @@
     }
   }
 
+  function buildEntryTags(): CredentialPayloadDto["tags"] {
+    const existing = vaultState.entries.find((entry) => entry.id === editingEntryId)?.tags ?? [];
+    const names = Array.from(
+      new Map(
+        newTags.split(",")
+          .map((name) => name.trim())
+          .filter(Boolean)
+          .map((name) => [name.toLocaleLowerCase(), name])
+      ).values()
+    );
+    return names.map((name) => ({
+      id: existing.find((tag) => tag.name.toLocaleLowerCase() === name.toLocaleLowerCase())?.id ?? crypto.randomUUID(),
+      name,
+      textColor: tagTextColor,
+      backgroundColor: tagBackgroundColor,
+      borderColor: tagBorderColor
+    }));
+  }
+
+  function buildTitleStyle(): CredentialPayloadDto["titleStyle"] {
+    return {
+      bold: titleBold,
+      italic: titleItalic,
+      underline: titleUnderline,
+      color: titleColor,
+      background: titleBackground
+    };
+  }
+
   function payloadFromEntry(
     entry: VaultEntryViewModel,
     favorite = entry.favorite
@@ -550,6 +607,14 @@
       category: entry.category,
       icon: entry.icon,
       iconUrl: entry.iconUrl,
+      tags: entry.tags ?? [],
+      titleStyle: entry.titleStyle ?? {
+        bold: false,
+        italic: false,
+        underline: false,
+        color: "#f4f7fb",
+        background: "#1b2432"
+      },
       favorite
     };
   }
@@ -570,6 +635,12 @@
 
     if (newRecordType === "login" && !newPassword) {
       notify("Для учётной записи требуется пароль", "warning");
+      return;
+    }
+
+    const tagCount = newTags.split(",").map((name) => name.trim()).filter(Boolean).length;
+    if (tagCount > 8) {
+      notify("К одной записи можно добавить не более 8 тегов", "warning");
       return;
     }
 
@@ -594,6 +665,8 @@
       category: newCategory,
       icon: newIcon,
       iconUrl: resolvedIconUrl ?? "",
+      tags: buildEntryTags(),
+      titleStyle: buildTitleStyle(),
       favorite: editingEntryId
         ? (vaultState.entries.find((entry) => entry.id === editingEntryId)?.favorite ?? false)
         : false
@@ -943,6 +1016,42 @@
       <p class="entry-icon-hint">Без собственного URL Vaultix попробует загрузить /favicon.ico с указанного сайта. Если файл недоступен, останется выбранный символ. Удалённый сайт получит обычный запрос на загрузку иконки; referrer не передаётся.</p>
       <label class="form-label" for="new-entry-notes">Защищённая заметка</label>
       <textarea id="new-entry-notes" name="notes" bind:value={newNotes} maxlength="32768" rows="4" placeholder="Дополнительные данные, recovery codes, параметры доступа..."></textarea>
+
+      <section class="entry-customization">
+        <div class="customization-heading">
+          <strong>Теги записи</strong>
+          <span>Добавляйте, переименовывайте или удаляйте теги через список. Максимум 8.</span>
+        </div>
+        <Input id="new-entry-tags" name="tags" autocomplete="off" bind:value={newTags} label="Теги через запятую" class="form-label" placeholder="Работа, Финансы, Важное" maxLength={260}/>
+        <div class="customization-colors">
+          <label>Текст <input type="color" bind:value={tagTextColor}/></label>
+          <label>Фон <input type="color" bind:value={tagBackgroundColor}/></label>
+          <label>Граница <input type="color" bind:value={tagBorderColor}/></label>
+        </div>
+        <div class="tag-preview">
+          {#each buildEntryTags() as tag (tag.id)}
+            <span style:color={tag.textColor} style:background-color={tag.backgroundColor} style:border-color={tag.borderColor}>{tag.name}</span>
+          {/each}
+        </div>
+      </section>
+
+      <section class="entry-customization">
+        <div class="customization-heading">
+          <strong>Оформление названия</strong>
+          <span>Оформление сохраняется в зашифрованной записи.</span>
+        </div>
+        <div class="title-style-controls">
+          <label><input type="checkbox" bind:checked={titleBold}/> Жирный</label>
+          <label><input type="checkbox" bind:checked={titleItalic}/> Курсив</label>
+          <label><input type="checkbox" bind:checked={titleUnderline}/> Подчёркивание</label>
+          <label>Цвет текста <input type="color" bind:value={titleColor}/></label>
+          <label>Подсветка <input type="color" bind:value={titleBackground}/></label>
+        </div>
+        <div class="title-style-preview" style:color={titleColor} style:background-color={titleBackground} style:font-weight={titleBold ? "700" : "500"} style:font-style={titleItalic ? "italic" : "normal"} style:text-decoration={titleUnderline ? "underline" : "none"}>
+          {newTitle.trim() || "Предпросмотр названия"}
+        </div>
+      </section>
+
       <div class="entry-category-row">
         <Dropdown id="new-entry-category" bind:value={newCategory} label="Категория" options={categoryOptions}/>
         <button type="button" class="entry-category-add" title="Создать категорию" aria-label="Создать категорию" onclick={() => showCreateCategoryModal = true}>+</button>
@@ -1071,6 +1180,40 @@
   }
 
 
+
+  .entry-customization {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px;
+    border: 1px solid var(--vx-border);
+    border-radius: 9px;
+    background: rgba(18, 23, 32, .55);
+  }
+  .customization-heading { display: flex; flex-direction: column; gap: 3px; }
+  .customization-heading strong { color: var(--vx-text); font-size: 11px; }
+  .customization-heading span { color: var(--vx-text-muted); font-size: 9px; }
+  .customization-colors, .title-style-controls { display: flex; flex-wrap: wrap; gap: 10px; }
+  .customization-colors label, .title-style-controls label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--vx-text-secondary);
+    font-size: 9px;
+  }
+  .customization-colors input, .title-style-controls input[type="color"] {
+    width: 25px;
+    height: 23px;
+    padding: 1px;
+    border: 1px solid var(--vx-border-strong);
+    border-radius: 5px;
+    background: #121720;
+    cursor: pointer;
+  }
+  .title-style-controls input[type="checkbox"] { accent-color: var(--vx-accent); }
+  .tag-preview { display: flex; flex-wrap: wrap; gap: 5px; }
+  .tag-preview span { padding: 3px 7px; border: 1px solid; border-radius: 999px; font-size: 9px; }
+  .title-style-preview { width: fit-content; max-width: 100%; padding: 7px 10px; border-radius: 6px; overflow-wrap: anywhere; font-size: 12px; }
 
   .entry-category-row {
     display: grid;

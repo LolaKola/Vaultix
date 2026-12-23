@@ -43,6 +43,22 @@ export type CredentialRecordType =
   | "server"
   | "passkey";
 
+export type CredentialTagDto = {
+  id: string;
+  name: string;
+  textColor: string;
+  backgroundColor: string;
+  borderColor: string;
+};
+
+export type CredentialTitleStyleDto = {
+  bold: boolean;
+  italic: boolean;
+  underline: boolean;
+  color: string;
+  background: string;
+};
+
 export type CredentialPayloadDto = {
   recordType: CredentialRecordType;
   title: string;
@@ -53,6 +69,8 @@ export type CredentialPayloadDto = {
   category: string;
   icon?: string;
   iconUrl?: string;
+  tags: CredentialTagDto[];
+  titleStyle: CredentialTitleStyleDto;
   favorite: boolean;
 };
 

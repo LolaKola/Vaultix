@@ -814,7 +814,43 @@ fn validate_credential_payload(payload: &CredentialPayloadDto) -> Result<()> {
             || payload.icon_url.starts_with("http://"),
         "URL иконки должен использовать HTTP или HTTPS"
     );
+    ensure!(payload.tags.len() <= 8, "К записи можно добавить не более 8 тегов");
 
+    for (index, tag) in payload.tags.iter().enumerate() {
+        ensure!(!tag.id.trim().is_empty() && tag.id.len() <= 64, "Некорректный ID тега");
+        ensure!(
+            !tag.name.trim().is_empty() && tag.name.chars().count() <= 32,
+            "Название тега должно содержать от 1 до 32 символов"
+        );
+        ensure!(
+            !tag.name.chars().any(char::is_control),
+            "Название тега содержит недопустимые символы"
+        );
+        ensure!(
+            !payload.tags[..index].iter().any(|previous| {
+                previous.id == tag.id || previous.name.eq_ignore_ascii_case(&tag.name)
+            }),
+            "Теги записи не должны повторяться"
+        );
+        validate_hex_color(&tag.text_color)?;
+        validate_hex_color(&tag.background_color)?;
+        validate_hex_color(&tag.border_color)?;
+    }
+
+    validate_hex_color(&payload.title_style.color)?;
+    validate_hex_color(&payload.title_style.background)?;
+
+    Ok(())
+}
+
+/// Разрешаем только HEX #RRGGBB, чтобы не допустить внедрения CSS.
+fn validate_hex_color(value: &str) -> Result<()> {
+    ensure!(
+        value.len() == 7
+            && value.starts_with('#')
+            && value[1..].bytes().all(|byte| byte.is_ascii_hexdigit()),
+        "Цвет должен быть указан в формате #RRGGBB"
+    );
     Ok(())
 }
 
@@ -992,8 +1028,9 @@ mod tests {
     use crate::{
         core::dto::{
             CreateCategoryRequestDto, CreateCredentialRequestDto, CreateVaultRequestDto,
-            CredentialIdRequestDto, CredentialPayloadDto, SaveSecuritySettingsRequestDto,
-            SearchCredentialsRequestDto, UnlockVaultRequestDto, UpdateCredentialRequestDto,
+            CredentialIdRequestDto, CredentialPayloadDto, DeleteCategoryRequestDto,
+            RenameCategoryRequestDto, SaveSecuritySettingsRequestDto, SearchCredentialsRequestDto,
+            UnlockVaultRequestDto, UpdateCredentialRequestDto,
         },
         security::secure_memory::SecretString,
     };
@@ -1236,8 +1273,45 @@ mod tests {
             category: "Личные".to_owned(),
             icon: "🌐".to_owned(),
             icon_url: String::new(),
+            tags: Vec::new(),
+            title_style: Default::default(),
             favorite: false,
         }
+    }
+
+    #[test]
+    fn legacy_credential_payload_defaults_tags_and_title_style() -> Result<()> {
+        let legacy_payload = serde_json::json!({
+            "recordType": "login",
+            "title": "Old credential",
+            "username": "legacy-user",
+            "password": "legacy-secret",
+            "website": "https://example.test",
+            "notes": "",
+            "category": "Личные",
+            "icon": "🌐",
+            "iconUrl": "",
+            "favorite": false
+        });
+        let payload: CredentialPayloadDto = serde_json::from_value(legacy_payload)?;
+        assert!(payload.tags.is_empty());
+        assert!(!payload.title_style.bold);
+        assert_eq!(payload.title_style.color, "#f4f7fb");
+        Ok(())
+    }
+
+    #[test]
+    fn credential_payload_rejects_unsafe_tag_colors() -> Result<()> {
+        let mut payload = sample_credential("Tagged entry", "secret");
+        payload.tags.push(crate::core::dto::CredentialTagDto {
+            id: "tag-1".to_owned(),
+            name: "Finance".to_owned(),
+            text_color: "#ffffff".to_owned(),
+            background_color: "red;display:none".to_owned(),
+            border_color: "#334455".to_owned(),
+        });
+        assert!(super::validate_credential_payload(&payload).is_err());
+        Ok(())
     }
 
     #[test]

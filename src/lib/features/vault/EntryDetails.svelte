@@ -44,8 +44,15 @@
 
     <div class="detail-identity">
       <CredentialIcon class="detail-logo" icon={entry.icon ?? ""} iconUrl={entry.displayIconUrl || entry.iconUrl || ""} initials={entry.initials} color={entry.color}/>
-      <h3>{entry.title}</h3>
+      <h3 style:color={entry.titleStyle?.color ?? "#f4f7fb"} style:background-color={entry.titleStyle?.background ?? "transparent"} style:font-weight={entry.titleStyle?.bold ? "700" : "600"} style:font-style={entry.titleStyle?.italic ? "italic" : "normal"} style:text-decoration={entry.titleStyle?.underline ? "underline" : "none"}>{entry.title}</h3>
       <span>{entry.category || "Без категории"}</span>
+      {#if entry.tags?.length}
+        <div class="detail-tags">
+          {#each entry.tags as tag (tag.id)}
+            <span style:color={tag.textColor} style:background-color={tag.backgroundColor} style:border-color={tag.borderColor}>{tag.name}</span>
+          {/each}
+        </div>
+      {/if}
       <button
         class={entry.favorite ? "detail-favorite favorite-active" : "detail-favorite"}
         title={entry.favorite ? "Убрать из избранного" : "Добавить в избранное"}
@@ -120,6 +127,8 @@
 
 <style>
   .field-actions { display: inline-flex; align-items: center; gap: 10px; }
+  .detail-tags { display: flex; flex-wrap: wrap; justify-content: center; gap: 5px; margin-top: 8px; }
+  .detail-tags span { padding: 4px 8px; border: 1px solid; border-radius: 999px; font-size: 9px; }
   .notes-value { align-items: flex-start; min-height: 58px; }
   .notes-value span { white-space: pre-wrap; overflow-wrap: anywhere; }
 </style>

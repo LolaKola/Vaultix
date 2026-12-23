@@ -34,8 +34,42 @@ pub struct UnlockVaultRequestDto {
     pub master_password: crate::security::secure_memory::SecretString,
 }
 
+/// Пользовательская метка. Данные попадают только в зашифрованный payload записи.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CredentialTagDto {
+    pub id: String,
+    pub name: String,
+    pub text_color: String,
+    pub background_color: String,
+    pub border_color: String,
+}
+
+/// Параметры оформления названия записи.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CredentialTitleStyleDto {
+    pub bold: bool,
+    pub italic: bool,
+    pub underline: bool,
+    pub color: String,
+    pub background: String,
+}
+
+impl Default for CredentialTitleStyleDto {
+    fn default() -> Self {
+        Self {
+            bold: false,
+            italic: false,
+            underline: false,
+            color: "#f4f7fb".to_owned(),
+            background: "#1b2432".to_owned(),
+        }
+    }
+}
+
 /// Содержимое записи. SQLite получает только JSON внутри authenticated ciphertext.
-/// При уничтожении DTO все строковые поля очищаются.
+/// Новые поля имеют defaults для обратной совместимости со старыми Vault.
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CredentialPayloadDto {
@@ -50,6 +84,10 @@ pub struct CredentialPayloadDto {
     pub icon: String,
     #[serde(default)]
     pub icon_url: String,
+    #[serde(default)]
+    pub tags: Vec<CredentialTagDto>,
+    #[serde(default)]
+    pub title_style: CredentialTitleStyleDto,
     pub favorite: bool,
 }
 
@@ -64,6 +102,15 @@ impl Drop for CredentialPayloadDto {
         self.category.zeroize();
         self.icon.zeroize();
         self.icon_url.zeroize();
+        for tag in &mut self.tags {
+            tag.id.zeroize();
+            tag.name.zeroize();
+            tag.text_color.zeroize();
+            tag.background_color.zeroize();
+            tag.border_color.zeroize();
+        }
+        self.title_style.color.zeroize();
+        self.title_style.background.zeroize();
     }
 }
 

@@ -39,16 +39,13 @@ strip = true
 
 
 [target.'cfg(target_os = "windows")'.dependencies]
-# Win32 API для защиты clipboard и передачи минимального статуса в Windows Widgets.
+# Низкоуровневый Win32 API нужен для sequence-guard системного буфера обмена.
 windows-sys = { version = "0.61.2", features = [
     "Win32_Foundation",
-    "Win32_Security",
     "Win32_System_DataExchange",
-    "Win32_System_IO",
     "Win32_System_Memory",
     "Win32_System_Ole",
     "Win32_System_Threading",
-    "Win32_Storage_FileSystem",
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_WindowsAndMessaging",
 ] }

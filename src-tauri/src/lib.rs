@@ -24,14 +24,7 @@ pub fn run() -> tauri::Result<()> {
                 let _ = idle_clipboard.clear_sensitive_clipboard();
                 let _ = idle_clipboard.clear_generated_password();
                 let _ = idle_app.emit("vaultix://vault-locked", ());
-                #[cfg(target_os = "windows")]
-                let _ = services::widget_status::publish_status(Some(false));
             })?;
-
-            // Widgets получают только фиксированный статус, без ключей и содержимого записей.
-            #[cfg(target_os = "windows")]
-            services::widget_status::start(vault_manager.clone())
-                .map_err(|error| std::io::Error::other(error.to_string()))?;
 
             app.manage(vault_manager);
             app.manage(clipboard);
@@ -88,8 +81,6 @@ pub fn run() -> tauri::Result<()> {
                         let _ = clipboard.clear_sensitive_clipboard();
                         let _ = clipboard.clear_generated_password();
                         let _ = app_handle.emit("vaultix://vault-locked", ());
-                        #[cfg(target_os = "windows")]
-                        let _ = services::widget_status::publish_status(Some(false));
                     });
                 }
             }
@@ -144,8 +135,6 @@ pub fn run() -> tauri::Result<()> {
                 let _ = clipboard.clear_sensitive_clipboard();
                 let _ = clipboard.clear_generated_password();
             }
-            #[cfg(target_os = "windows")]
-            let _ = services::widget_status::shutdown();
         }
     });
 

@@ -76,6 +76,7 @@
   let newRecordType = $state<string>("login");
   let newIcon = $state("🌐");
   let newIconUrl = $state("");
+  let iconColor = $state("#f4f7fb");
   let newTags = $state("");
   let tagTextColor = $state("#e6efff");
   let tagBackgroundColor = $state("#263b5b");
@@ -83,6 +84,7 @@
   let titleBold = $state(false);
   let titleItalic = $state(false);
   let titleUnderline = $state(false);
+  let titleGlow = $state(false);
   let titleColor = $state("#f4f7fb");
   let titleBackground = $state("#1b2432");
   let editingEntryId = $state<string | null>(null);
@@ -578,6 +580,7 @@
     newRecordType = "login";
     newIcon = "🌐";
     newIconUrl = "";
+    iconColor = "#f4f7fb";
     newTags = "";
     tagTextColor = "#e6efff";
     tagBackgroundColor = "#263b5b";
@@ -585,6 +588,7 @@
     titleBold = false;
     titleItalic = false;
     titleUnderline = false;
+    titleGlow = false;
     titleColor = "#f4f7fb";
     titleBackground = "#1b2432";
     editingEntryId = null;
@@ -608,6 +612,7 @@
       newRecordType = entry.recordType;
       newIcon = entry.icon || "🌐";
       newIconUrl = entry.iconUrl || "";
+      iconColor = entry.iconColor ?? "#f4f7fb";
       newTags = (entry.tags ?? []).map((tag) => tag.name).join(", ");
       const firstTag = entry.tags?.[0];
       tagTextColor = firstTag?.textColor ?? "#e6efff";
@@ -616,6 +621,7 @@
       titleBold = entry.titleStyle?.bold ?? false;
       titleItalic = entry.titleStyle?.italic ?? false;
       titleUnderline = entry.titleStyle?.underline ?? false;
+      titleGlow = entry.titleStyle?.glow ?? false;
       titleColor = entry.titleStyle?.color ?? "#f4f7fb";
       titleBackground = entry.titleStyle?.background ?? "#1b2432";
       editingEntryId = entry.id;
@@ -773,6 +779,7 @@
       bold: titleBold,
       italic: titleItalic,
       underline: titleUnderline,
+      glow: titleGlow,
       color: titleColor,
       background: titleBackground
     };
@@ -792,11 +799,13 @@
       category: entry.category,
       icon: entry.icon,
       iconUrl: entry.iconUrl,
+      iconColor: entry.iconColor ?? "#f4f7fb",
       tags: entry.tags ?? [],
       titleStyle: entry.titleStyle ?? {
         bold: false,
         italic: false,
         underline: false,
+        glow: false,
         color: "#f4f7fb",
         background: "#1b2432"
       },
@@ -853,6 +862,7 @@
       category: newCategory,
       icon: newIcon,
       iconUrl: resolvedIconUrl ?? "",
+      iconColor,
       tags: buildEntryTags(),
       titleStyle: buildTitleStyle(),
       favorite: editingEntryId
@@ -1270,6 +1280,11 @@
       <div class="entry-icon-picker">
         <span class="form-label">Иконка записи</span>
         <IconPicker value={newIcon} onChange={(icon) => newIcon = icon}/>
+        <div class="icon-color-control">
+          <label for="new-entry-icon-color">Цвет символа</label>
+          <input id="new-entry-icon-color" type="color" bind:value={iconColor}/>
+          <span class="icon-color-preview" style:color={iconColor}>{newIcon}</span>
+        </div>
       </div>
       <Input id="new-entry-icon-url" name="iconUrl" autocomplete="url" type="url" bind:value={newIconUrl} label="URL собственной иконки (необязательно)" class="form-label" placeholder="https://example.com/icon.png" maxLength={2048}/>
       <p class="entry-icon-hint">Без собственного URL Vaultix попробует загрузить /favicon.ico с указанного сайта. Если файл недоступен, останется выбранный символ. Удалённый сайт получит обычный запрос на загрузку иконки; referrer не передаётся.</p>
@@ -1303,10 +1318,11 @@
           <label><input type="checkbox" bind:checked={titleBold}/> Жирный</label>
           <label><input type="checkbox" bind:checked={titleItalic}/> Курсив</label>
           <label><input type="checkbox" bind:checked={titleUnderline}/> Подчёркивание</label>
+          <label><input type="checkbox" bind:checked={titleGlow}/> Свечение</label>
           <label>Цвет текста <input type="color" bind:value={titleColor}/></label>
           <label>Подсветка <input type="color" bind:value={titleBackground}/></label>
         </div>
-        <div class="title-style-preview" style:color={titleColor} style:background-color={titleBackground} style:font-weight={titleBold ? "700" : "500"} style:font-style={titleItalic ? "italic" : "normal"} style:text-decoration={titleUnderline ? "underline" : "none"}>
+        <div class="title-style-preview" style:color={titleColor} style:background-color={titleBackground} style:font-weight={titleBold ? "700" : "500"} style:font-style={titleItalic ? "italic" : "normal"} style:text-decoration={titleUnderline ? "underline" : "none"} style:text-shadow={titleGlow ? `0 0 8px ${titleColor}, 0 0 16px ${titleColor}` : "none"}>
           {newTitle.trim() || "Предпросмотр названия"}
         </div>
       </section>
@@ -1470,6 +1486,9 @@
     cursor: pointer;
   }
   .title-style-controls input[type="checkbox"] { accent-color: var(--vx-accent); }
+  .icon-color-control { display: flex; align-items: center; gap: 8px; color: var(--vx-text-secondary); font-size: 10px; }
+  .icon-color-control input { width: 30px; height: 25px; padding: 1px; border: 1px solid var(--vx-border-strong); border-radius: 5px; background: #121720; cursor: pointer; }
+  .icon-color-preview { display: grid; width: 30px; height: 30px; place-items: center; border: 1px solid var(--vx-border); border-radius: 7px; background: rgba(255,255,255,.04); font-size: 18px; }
   .tag-preview { display: flex; flex-wrap: wrap; gap: 5px; }
   .tag-preview span { padding: 3px 7px; border: 1px solid; border-radius: 999px; font-size: 9px; }
   .title-style-preview { width: fit-content; max-width: 100%; padding: 7px 10px; border-radius: 6px; overflow-wrap: anywhere; font-size: 12px; }

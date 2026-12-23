@@ -55,6 +55,7 @@ export type CredentialTitleStyleDto = {
   bold: boolean;
   italic: boolean;
   underline: boolean;
+  glow: boolean;
   color: string;
   background: string;
 };
@@ -69,6 +70,7 @@ export type CredentialPayloadDto = {
   category: string;
   icon?: string;
   iconUrl?: string;
+  iconColor?: string;
   tags: CredentialTagDto[];
   titleStyle: CredentialTitleStyleDto;
   favorite: boolean;

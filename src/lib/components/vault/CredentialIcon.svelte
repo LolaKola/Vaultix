@@ -4,6 +4,7 @@
     iconUrl: string;
     initials: string;
     color: string;
+    iconColor?: string;
     class?: string;
   };
 
@@ -12,6 +13,7 @@
     iconUrl,
     initials,
     color,
+    iconColor = "#f4f7fb",
     class: className = ""
   }: Props = $props();
 
@@ -27,7 +29,7 @@
   });
 </script>
 
-<div class={`credential-icon ${className}`} style:--entry-color={color} aria-label="Иконка записи">
+<div class={`credential-icon ${className}`} style:--entry-color={color} style:--icon-foreground={iconColor} aria-label="Иконка записи">
   {#if iconUrl && !imageFailed}
     <img
       src={iconUrl}
@@ -66,6 +68,7 @@
   }
 
   .credential-icon span {
+    color: var(--icon-foreground, var(--entry-color));
     display: grid;
     width: 100%;
     height: 100%;

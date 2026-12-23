@@ -43,8 +43,8 @@
     </div>
 
     <div class="detail-identity">
-      <CredentialIcon class="detail-logo" icon={entry.icon ?? ""} iconUrl={entry.displayIconUrl || entry.iconUrl || ""} initials={entry.initials} color={entry.color}/>
-      <h3 style:color={entry.titleStyle?.color ?? "#f4f7fb"} style:background-color={entry.titleStyle?.background ?? "transparent"} style:font-weight={entry.titleStyle?.bold ? "700" : "600"} style:font-style={entry.titleStyle?.italic ? "italic" : "normal"} style:text-decoration={entry.titleStyle?.underline ? "underline" : "none"}>{entry.title}</h3>
+      <CredentialIcon class="detail-logo" icon={entry.icon ?? ""} iconUrl={entry.displayIconUrl || entry.iconUrl || ""} initials={entry.initials} color={entry.color} iconColor={entry.iconColor ?? "#f4f7fb"}/>
+      <h3 style:color={entry.titleStyle?.color ?? "#f4f7fb"} style:background-color={entry.titleStyle?.background ?? "transparent"} style:font-weight={entry.titleStyle?.bold ? "700" : "600"} style:font-style={entry.titleStyle?.italic ? "italic" : "normal"} style:text-decoration={entry.titleStyle?.underline ? "underline" : "none"} style:text-shadow={entry.titleStyle?.glow ? `0 0 9px ${entry.titleStyle.color}, 0 0 18px ${entry.titleStyle.color}` : "none"}>{entry.title}</h3>
       <span>{entry.category || "Без категории"}</span>
       {#if entry.tags?.length}
         <div class="detail-tags">

@@ -37,10 +37,11 @@
   onMount(() => {
     try {
       const stored = localStorage.getItem("vaultix.favorite-icons.v1");
-      if (!stored) return;
-      const parsed: unknown = JSON.parse(stored);
-      if (Array.isArray(parsed) && parsed.every((item) => typeof item === "string")) {
-        favoriteIcons = parsed.slice(0, 100);
+      if (stored) {
+        const parsed: unknown = JSON.parse(stored);
+        if (Array.isArray(parsed) && parsed.every((item) => typeof item === "string")) {
+          favoriteIcons = parsed.slice(0, 100);
+        }
       }
     } catch {
       // Повреждённые локальные настройки не должны мешать работе менеджера паролей.

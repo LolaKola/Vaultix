@@ -52,8 +52,14 @@ pub struct CredentialTitleStyleDto {
     pub bold: bool,
     pub italic: bool,
     pub underline: bool,
+    #[serde(default)]
+    pub glow: bool,
     pub color: String,
     pub background: String,
+}
+
+fn default_credential_icon_color() -> String {
+    "#f4f7fb".to_owned()
 }
 
 impl Default for CredentialTitleStyleDto {
@@ -62,6 +68,7 @@ impl Default for CredentialTitleStyleDto {
             bold: false,
             italic: false,
             underline: false,
+            glow: false,
             color: "#f4f7fb".to_owned(),
             background: "#1b2432".to_owned(),
         }
@@ -84,6 +91,8 @@ pub struct CredentialPayloadDto {
     pub icon: String,
     #[serde(default)]
     pub icon_url: String,
+    #[serde(default = "default_credential_icon_color")]
+    pub icon_color: String,
     #[serde(default)]
     pub tags: Vec<CredentialTagDto>,
     #[serde(default)]
@@ -102,6 +111,7 @@ impl Drop for CredentialPayloadDto {
         self.category.zeroize();
         self.icon.zeroize();
         self.icon_url.zeroize();
+        self.icon_color.zeroize();
         for tag in &mut self.tags {
             tag.id.zeroize();
             tag.name.zeroize();

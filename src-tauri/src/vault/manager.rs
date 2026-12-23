@@ -1163,6 +1163,7 @@ fn validate_credential_payload(payload: &CredentialPayloadDto) -> Result<()> {
         "Слишком длинный значок записи"
     );
     ensure!(payload.icon_url.len() <= 2048, "URL иконки слишком длинный");
+    validate_hex_color(&payload.icon_color)?;
     ensure!(
         payload.icon_url.is_empty()
             || payload.icon_url.starts_with("https://")
@@ -1467,7 +1468,7 @@ mod tests {
         security::secure_memory::SecretString,
     };
 
-    use super::{RECORD_PAYLOAD_VERSION, VaultManager};
+    use super::{validate_credential_payload, RECORD_PAYLOAD_VERSION, VaultManager};
 
     struct TestDirectory {
         path: PathBuf,
@@ -1707,10 +1708,50 @@ mod tests {
             category: "Личные".to_owned(),
             icon: "🌐".to_owned(),
             icon_url: String::new(),
+            icon_color: "#f4f7fb".to_owned(),
             tags: Vec::new(),
             title_style: Default::default(),
             favorite: false,
         }
+    }
+
+    #[test]
+    fn credential_style_defaults_preserve_legacy_records_and_validate_icon_colors() -> Result<()> {
+        // Старые зашифрованные записи не содержат glow и iconColor — новые поля получают defaults.
+        let legacy_payload = serde_json::json!({
+            "recordType": "login",
+            "title": "Legacy credential",
+            "username": "legacy-user",
+            "password": "legacy-secret",
+            "website": "https://example.test",
+            "notes": "",
+            "category": "Личные",
+            "icon": "🌐",
+            "iconUrl": "",
+            "tags": [],
+            "titleStyle": {
+                "bold": false,
+                "italic": false,
+                "underline": false,
+                "color": "#f4f7fb",
+                "background": "#1b2432"
+            },
+            "favorite": false
+        });
+        let decoded: CredentialPayloadDto = serde_json::from_value(legacy_payload)?;
+        assert_eq!(decoded.icon_color, "#f4f7fb");
+        assert!(!decoded.title_style.glow);
+
+        // Цвет проверяется на Backend, чтобы в зашифрованный payload не попадал CSS.
+        let mut invalid = sample_credential("Invalid color", "secret");
+        invalid.icon_color = "red".to_owned();
+        assert!(validate_credential_payload(&invalid).is_err());
+
+        let mut valid = sample_credential("Valid color", "secret");
+        valid.icon_color = "#12aBcF".to_owned();
+        assert!(validate_credential_payload(&valid).is_ok());
+
+        Ok(())
     }
 
     #[test]

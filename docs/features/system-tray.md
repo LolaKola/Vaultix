@@ -22,10 +22,16 @@ Quick Access is a separate Tauri WebviewWindow that loads the same built index.h
 The compact window supports:
 
 - Unlocking the Vault with the master password.
+- Browsing decrypted credential metadata while the Vault is unlocked, with local search across title, username, website, category and record type.
+- Filtering the list to favorites and ordering records by most recently updated.
+- Copying a saved credential password through the configured clipboard protection service without revealing it in the list.
+- Refreshing the list when either window creates or changes a credential.
 - Generating a 24-character password with the Rust password generator.
 - Copying a generated password with the configured clipboard timeout.
 - Saving a generated password as a new encrypted login record.
 - Locking the Vault and returning to the main window.
+
+The compact list is cleared on lock events, and stale asynchronous list responses are discarded. Search and favorite filtering are performed locally against the decrypted in-memory list; synchronization events contain no secret values.
 
 Saving requires an unlocked Vault. Generating and copying a new password are available while locked.
 

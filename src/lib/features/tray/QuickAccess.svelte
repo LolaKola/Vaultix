@@ -8,12 +8,18 @@
     getSecuritySettings,
     getVaultStatus,
     lockVault,
+    listCredentials,
     recordUserActivity,
     showMainWindow,
     unlockVault
   } from "$lib/services/commands";
-  import type { CredentialPayloadDto, VaultRuntimeStatusDto } from "$lib/types/ipc";
+  import type {
+    CredentialPayloadDto,
+    CredentialRecordDto,
+    VaultRuntimeStatusDto
+  } from "$lib/types/ipc";
   import { copySecretToClipboard } from "$lib/services/clipboard.service";
+  import IconGlyph from "$lib/components/vault/IconGlyph.svelte";
 
   let vaultUnlocked = $state(false);
   let isLoading = $state(true);
@@ -23,7 +29,25 @@
   let entryTitle = $state("");
   let entryUsername = $state("");
   let generatedPassword = $state("");
+  let credentials = $state<CredentialRecordDto[]>([]);
+  let credentialSearch = $state("");
+  let credentialFilter = $state<"all" | "favorites">("all");
+  let isLoadingCredentials = $state(false);
+  let credentialRequestId = 0;
   let clipboardClearSeconds = $state(30);
+
+  // Фильтруем только данные текущей разблокированной сессии.
+  let filteredCredentials = $derived.by(() => {
+    const query = credentialSearch.trim().toLocaleLowerCase();
+    return credentials
+      .filter((credential) => credentialFilter === "all" || credential.favorite)
+      .filter((credential) => {
+        if (!query) return true;
+        return [credential.title, credential.username, credential.website, credential.category, credential.recordType]
+          .some((value) => value.toLocaleLowerCase().includes(query));
+      })
+      .sort((left, right) => right.updatedAt - left.updatedAt);
+  });
   let message = $state("");
   let messageIsError = $state(false);
   let lastActivityAt = 0;
@@ -32,6 +56,7 @@
     let disposed = false;
     let unlistenVaultLocked: (() => void) | undefined;
     let unlistenVaultUnlocked: (() => void) | undefined;
+    let unlistenCredentialChanged: (() => void) | undefined;
 
     // Компактное окно получает статус Vault и настройки из Rust Backend.
     void Promise.all([getVaultStatus(), getSecuritySettings()])
@@ -39,6 +64,7 @@
         if (!disposed) {
           vaultUnlocked = status.unlocked;
           clipboardClearSeconds = settings.clipboardClearSeconds;
+          if (status.unlocked) void refreshCredentials();
         }
       })
       .catch((error: unknown) => {
@@ -52,10 +78,20 @@
 
     void listen<VaultRuntimeStatusDto>("vaultix://vault-unlocked", ({ payload }) => {
       vaultUnlocked = payload.unlocked;
-      if (payload.unlocked) setMessage("Хранилище разблокировано", false);
+      if (payload.unlocked) {
+        setMessage("Хранилище разблокировано", false);
+        void refreshCredentials();
+      }
     }).then((unlisten) => {
       if (disposed) unlisten();
       else unlistenVaultUnlocked = unlisten;
+    });
+
+    void listen("vaultix://credential-changed", () => {
+      if (vaultUnlocked) void refreshCredentials();
+    }).then((unlisten) => {
+      if (disposed) unlisten();
+      else unlistenCredentialChanged = unlisten;
     });
 
     void listen("vaultix://vault-locked", () => {
@@ -64,6 +100,11 @@
       generatedPassword = "";
       entryTitle = "";
       entryUsername = "";
+      credentialRequestId += 1;
+      credentials = [];
+      credentialSearch = "";
+      credentialFilter = "all";
+      isLoadingCredentials = false;
       setMessage("Хранилище заблокировано", false);
     }).then((unlisten) => {
       if (disposed) unlisten();
@@ -95,10 +136,55 @@
       disposed = true;
       unlistenVaultLocked?.();
       unlistenVaultUnlocked?.();
+      unlistenCredentialChanged?.();
       window.removeEventListener("pointerdown", onActivity);
       window.removeEventListener("keydown", onActivity);
     };
   });
+
+  async function refreshCredentials(): Promise<void> {
+    if (!vaultUnlocked) {
+      credentials = [];
+      return;
+    }
+    const requestId = ++credentialRequestId;
+    isLoadingCredentials = true;
+    try {
+      const result = await listCredentials();
+      // Не применяем устаревший ответ после блокировки или повторного запроса.
+      if (requestId === credentialRequestId && vaultUnlocked) credentials = result;
+    } catch (error: unknown) {
+      if (requestId === credentialRequestId) {
+        setMessage(error instanceof Error ? error.message : "Не удалось загрузить записи", true);
+      }
+    } finally {
+      if (requestId === credentialRequestId) isLoadingCredentials = false;
+    }
+  }
+
+  function getRecordTypeLabel(recordType: string): string {
+    const labels: Record<string, string> = {
+      login: "Учётная запись", secure_note: "Защищённая заметка", wifi: "Wi-Fi",
+      ssh_api_key: "SSH / API Key", bank_card: "Банковская карта", identity: "Личные данные",
+      license: "Лицензия", server: "Сервер", passkey: "Passkey"
+    };
+    return labels[recordType] ?? "Запись";
+  }
+
+  async function copySavedCredentialPassword(credential: CredentialRecordDto): Promise<void> {
+    if (!vaultUnlocked || !credential.password) return;
+    try {
+      const result = await copySecretToClipboard(credential.password, clipboardClearSeconds, false);
+      setMessage(
+        result.ownershipGuarded
+          ? `Пароль «${credential.title}» скопирован. Очистка через ${result.clearAfterSeconds} сек.`
+          : `Пароль «${credential.title}» скопирован. Проверка очистки через ${result.clearAfterSeconds} сек.`,
+        false
+      );
+    } catch (error: unknown) {
+      setMessage(error instanceof Error ? error.message : "Не удалось скопировать пароль", true);
+    }
+  }
 
   function setMessage(value: string, isError: boolean): void {
     message = value;
@@ -209,6 +295,7 @@
     try {
       await createCredential(payload);
       await emit("vaultix://credential-changed", { source: "quick-access" });
+      await refreshCredentials();
       entryTitle = "";
       entryUsername = "";
       generatedPassword = "";
@@ -228,6 +315,11 @@
       generatedPassword = "";
       entryTitle = "";
       entryUsername = "";
+      credentialRequestId += 1;
+      credentials = [];
+      credentialSearch = "";
+      credentialFilter = "all";
+      isLoadingCredentials = false;
       setMessage("Хранилище заблокировано", false);
     } catch (error: unknown) {
       setMessage(error instanceof Error ? error.message : "Не удалось заблокировать Vault", true);
@@ -272,6 +364,60 @@
     {/if}
   </div>
 
+  {#if vaultUnlocked}
+    <section class="quick-panel quick-credentials" aria-label="Сохранённые записи">
+      <div class="quick-section-heading">
+        <div><span>02 / YOUR VAULT</span><h2>Сохранённые записи</h2></div>
+        <button type="button" class="quick-refresh" onclick={refreshCredentials} disabled={isLoadingCredentials}>
+          {isLoadingCredentials ? "Загрузка..." : "Обновить"}
+        </button>
+      </div>
+      <input class="quick-text-input" type="search" bind:value={credentialSearch}
+        placeholder="Поиск по названию, логину, сайту..." aria-label="Поиск сохранённых записей" />
+      <div class="quick-filter-row" aria-label="Фильтр записей">
+        <button type="button" class:active={credentialFilter === "all"}
+          onclick={() => (credentialFilter = "all")}>Все ({credentials.length})</button>
+        <button type="button" class:active={credentialFilter === "favorites"}
+          onclick={() => (credentialFilter = "favorites")}>
+          Избранное ({credentials.filter((credential) => credential.favorite).length})
+        </button>
+      </div>
+      {#if isLoadingCredentials && credentials.length === 0}
+        <p class="quick-empty">Загрузка записей...</p>
+      {:else if filteredCredentials.length === 0}
+        <p class="quick-empty">
+          {credentials.length === 0 ? "В хранилище пока нет записей."
+            : credentialFilter === "favorites" && !credentialSearch.trim()
+              ? "В избранном пока нет записей." : "Ничего не найдено."}
+        </p>
+      {:else}
+        <div class="quick-credential-list">
+          {#each filteredCredentials as credential (credential.id)}
+            <article class="quick-credential">
+              <div class="quick-credential-copy">
+                <div class="quick-credential-title">
+                  <IconGlyph icon={credential.icon || "🔐"} color={credential.iconColor || "#f4f7fb"} size={18} class="quick-credential-icon" />
+                  <strong title={credential.title}>{credential.title}</strong>
+                  {#if credential.favorite}<span class="quick-favorite" aria-label="Избранное">★</span>{/if}
+                </div>
+                <span class="quick-credential-meta">
+                  {credential.username || credential.website || getRecordTypeLabel(credential.recordType)}
+                </span>
+                <span class="quick-credential-category">
+                  {credential.category || getRecordTypeLabel(credential.recordType)}
+                </span>
+              </div>
+              <button type="button" class="quick-copy-entry"
+                onclick={() => copySavedCredentialPassword(credential)}
+                disabled={!credential.password}
+                aria-label={"Скопировать пароль: " + credential.title}>Копировать</button>
+            </article>
+          {/each}
+        </div>
+      {/if}
+    </section>
+  {/if}
+
   {#if !vaultUnlocked}
     <form class="quick-unlock" onsubmit={unlockFromPopup}>
       <label for="quick-master-password">Мастер-пароль</label>
@@ -297,7 +443,7 @@
 
   <section class="quick-panel quick-save">
     <div class="quick-section-heading">
-      <div><span>02 / SAVE TO VAULT</span><h2>Сохранить запись</h2></div>
+      <div><span>03 / SAVE TO VAULT</span><h2>Сохранить запись</h2></div>
     </div>
     <label for="quick-entry-title">Название</label>
     <input id="quick-entry-title" class="quick-text-input" type="text" bind:value={entryTitle} maxlength="160" placeholder="Например, GitHub" disabled={!vaultUnlocked} />
@@ -368,4 +514,21 @@
   .quick-hotkeys kbd { min-width: 112px; padding: 3px 5px; border: 1px solid #3b4b61; border-radius: 5px; color: #c6d3e3; background: #202d3f; font: inherit; font-size: 8px; text-align: center; }
   .quick-footer { gap: 8px; margin-top: auto; padding-top: 10px; border-top: 1px solid #253346; color: #73859b; font-size: 9px; }
   .quick-footer button { padding: 5px 0; border: 0; color: #81adf2; background: transparent; cursor: pointer; font: inherit; font-size: 9px; }
+  .quick-refresh { padding: 5px 8px; border: 1px solid #3b4b61; border-radius: 6px; color: #a9c8f4; background: #202d3f; cursor: pointer; font: inherit; font-size: 9px; }
+  .quick-refresh:disabled { opacity: .5; cursor: wait; }
+  .quick-filter-row { display: flex; gap: 6px; }
+  .quick-filter-row button { padding: 5px 9px; border: 1px solid #35465d; border-radius: 6px; color: #9eafc4; background: #121b28; cursor: pointer; font: inherit; font-size: 9px; }
+  .quick-filter-row button.active { border-color: #417fd9; color: #eaf2ff; background: #254a7b; }
+  .quick-empty { margin: 0; padding: 12px 5px; color: #8192a8; font-size: 10px; text-align: center; }
+  .quick-credential-list { display: grid; gap: 6px; max-height: 220px; overflow-y: auto; }
+  .quick-credential { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 9px; border: 1px solid #2d3d52; border-radius: 8px; background: #141f2d; }
+  .quick-credential-copy { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 4px; }
+  .quick-credential-title { display: flex; align-items: center; min-width: 0; gap: 6px; }
+  .quick-credential-title strong { overflow: hidden; color: #e9f0fa; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+  .quick-credential-icon { flex: 0 0 auto; font-size: 13px; }
+  .quick-favorite { color: #f0c66c; font-size: 11px; }
+  .quick-credential-meta, .quick-credential-category { overflow: hidden; color: #8c9eb4; font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
+  .quick-credential-category { color: #6f8fb8; font-size: 8px; }
+  .quick-copy-entry { flex: 0 0 auto; min-height: 29px; padding: 0 8px; border: 1px solid #3a659c; border-radius: 6px; color: #cfe1fb; background: #203d60; cursor: pointer; font: inherit; font-size: 9px; }
+  .quick-copy-entry:disabled { opacity: .4; cursor: not-allowed; }
 </style>

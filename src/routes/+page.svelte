@@ -1022,28 +1022,32 @@
 
     <div class="page-content">
       {#if appState.activeSection === "overview" || appState.activeSection === "all" || appState.activeSection === "favorites"}
-        <div class="page-heading">
-          <div>
-            <div class="eyebrow">
-              <span class="eyebrow-dot"></span>
-              ВАШЕ ПРОСТРАНСТВО
+        {#if appState.activeSection !== "overview"}
+          <div class="page-heading">
+            <div>
+              <div class="eyebrow"><span class="eyebrow-dot"></span>ВАШЕ ПРОСТРАНСТВО</div>
+              <h1>{appState.activeSection === "favorites" ? "Избранное" : "Все записи"}</h1>
+              <p>Все ваши важные данные в одном защищённом месте.</p>
             </div>
-            <h1>{appState.activeSection === "favorites" ? "Избранное" : appState.activeSection === "all" ? "Все записи" : "Ваше хранилище"}</h1>
-            <p>Все ваши важные данные в одном защищённом месте.</p>
+            <Button class="primary-button" onclick={openCreateModal}>
+              <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+              Добавить запись
+            </Button>
           </div>
-
-          <Button class="primary-button" onclick={openCreateModal}>
-            <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
-            Добавить запись
-          </Button>
-        </div>
+        {/if}
 
         {#if appState.activeSection === "overview"}
           <DashboardStats
-            totalEntries={vaultState.entries.length}
+            entries={vaultState.entries}
             {favoriteCount}
             onAddEntry={openCreateModal}
             onOpenGenerator={() => selectSection("generator")}
+            onOpenVault={() => selectSection("all")}
+            onOpenFavorites={() => selectSection("favorites")}
+            onOpenEntry={(entryId) => {
+              vaultState.selectedEntryId = entryId;
+              selectSection("all");
+            }}
           />
         {/if}
 

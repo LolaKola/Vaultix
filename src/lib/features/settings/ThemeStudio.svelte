@@ -44,7 +44,7 @@
     {#each THEME_GROUPS as group}
       <button
         type="button"
-        class:active={activeGroup === group}
+        class={activeGroup === group ? "active" : ""}
         aria-pressed={activeGroup === group}
         onclick={() => activeGroup = group}
       >{group}</button>
@@ -55,8 +55,7 @@
     {#each filteredThemes as theme (theme.id)}
       <button
         type="button"
-        class="theme-card"
-        class:theme-selected={themeState.selectedId === theme.id}
+        class={themeState.selectedId === theme.id ? "theme-card theme-selected" : "theme-card"}
         aria-pressed={themeState.selectedId === theme.id}
         onclick={() => setTheme(theme.id)}
       >

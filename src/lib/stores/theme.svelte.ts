@@ -88,4 +88,7 @@ export function resetTheme(): void {
   setTheme(DEFAULT_THEME_ID);
 }
 
-export const activeTheme = $derived(getTheme(themeState.selectedId));
+// Возвращаем тему по текущему состоянию вместо экспорта module-level $derived.
+export function getActiveTheme() {
+  return getTheme(themeState.selectedId);
+}

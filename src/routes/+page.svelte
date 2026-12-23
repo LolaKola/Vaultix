@@ -19,6 +19,7 @@
   import VaultLayout from "$lib/components/layout/VaultLayout.svelte";
   import NotificationHost from "$lib/components/feedback/NotificationHost.svelte";
   import BackupManager from "$lib/features/backups/BackupManager.svelte";
+  import ThemeStudio from "$lib/features/settings/ThemeStudio.svelte";
   import { APP_NAVIGATION, type AppSection } from "$lib/types/app";
   import { appState, notify } from "$lib/stores/app.svelte";
   import {
@@ -1218,18 +1219,9 @@
           </div>
         </div>
 
-        <section class="settings-card">
-          <div class="settings-group">
-            <div class="settings-group-icon">
-              <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.6a8 8 0 0 1-1.5.9L16 21h-3l-.4-1.9a8 8 0 0 1-1.5-.9l-1.7.6L8 16.4l1.4-1.3a8 8 0 0 1 0-1.8L8 12l1.4-2.4 1.7.6a8 8 0 0 1 1.5-.9L13 7h3l.4 1.9a8 8 0 0 1 1.5.9l1.7-.6L21 11.6l-1.4 1.3a8 8 0 0 1-.2 2.1Z" transform="translate(-1 -2) scale(1.05)"/></svg>
-            </div>
-            <div>
-              <strong>Внешний вид</strong>
-              <span>Тема и оформление приложения</span>
-            </div>
-            <span class="settings-value">{settingsState.theme === "dark" ? "Тёмная" : settingsState.theme}</span>
-          </div>
+        <ThemeStudio />
 
+        <section class="settings-card">
           <div class="settings-group">
             <div class="settings-group-icon">
               <svg viewBox="0 0 24 24"><path d="M12 3 20 6v5c0 5-3.4 8.5-8 10-4.6-1.5-8-5-8-10V6l8-3Z"/></svg>

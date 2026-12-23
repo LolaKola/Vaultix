@@ -1,48 +1,22 @@
-/* Базовая тема и типографика Vaultix. */
+/* Базовая типографика и доступность. */
 :root {
-    font-family:
-        "Segoe UI Variable",
-        "Segoe UI",
-        Inter,
-        sans-serif;
-
-    font-synthesis: none;
-    text-rendering: optimizeLegibility;
-    -webkit-font-smoothing: antialiased;
-    -moz-osx-font-smoothing: grayscale;
-
-    font-optical-sizing: auto;
-    font-weight: 400;
-
-    background: var(--vx-bg);
-    color: var(--vx-text);
+  font-family: "Segoe UI Variable","Segoe UI",Inter,system-ui,sans-serif;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  font-optical-sizing: auto;
+  font-weight: 400;
+  background: var(--vx-bg);
+  color: var(--vx-text);
 }
-
-* {
-    box-sizing: border-box;
-}
-
-button,
-input,
-textarea,
-select {
-    font: inherit;
-}
-
-button {
-    color: inherit;
-}
-
-::selection {
-    color: white;
-    background: rgba(87, 152, 255, 0.35);
-}
-
-:focus-visible {
-    outline: 2px solid var(--vx-accent);
-    outline-offset: 3px;
-}
-
-button:focus:not(:focus-visible) {
-    outline: none;
-}
+* { box-sizing: border-box; }
+button,input,textarea,select { font: inherit; }
+button { color: inherit; }
+::selection { color: var(--vx-text); background: var(--vx-accent-soft); }
+:focus-visible { outline: 2px solid var(--vx-accent); outline-offset: 3px; }
+button:focus:not(:focus-visible) { outline: none; }
+html { color-scheme: dark; }
+html[data-theme-mode="light"] { color-scheme: light; }
+html[data-theme-mode="dark"] { color-scheme: dark; }
+html,body { background: var(--vx-bg); }

@@ -287,18 +287,17 @@ impl VaultManager {
         let _transition = self
             .lock_session_transition()
             .context("Не удалось заблокировать сессию перед Restore")?;
-        let snapshot = backup_storage::decrypt_backup(
-            backup_password.expose_secret(),
-            backup_data.as_slice(),
-        )
-        .context("Не удалось расшифровать файл резервной копии")?;
+        let snapshot =
+            backup_storage::decrypt_backup(backup_password.expose_secret(), backup_data.as_slice())
+                .context("Не удалось расшифровать файл резервной копии")?;
 
         // До замены базы проверяем схему и криптографический заголовок Vault.
         let metadata = self
             .repository
             .inspect_snapshot(snapshot.as_slice())
             .context("Не удалось проверить заголовок и настройки резервной копии")?;
-        validate_metadata(&metadata).context("Криптографический заголовок резервной копии некорректен")?;
+        validate_metadata(&metadata)
+            .context("Криптографический заголовок резервной копии некорректен")?;
         self.repository
             .replace_database_from_snapshot(snapshot.as_slice())
             .context("Не удалось заменить SQLite базу восстановленным snapshot")?;

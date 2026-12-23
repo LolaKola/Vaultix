@@ -394,6 +394,54 @@ impl VaultRepository {
         Ok(categories)
     }
 
+    /// Атомарно переносим записи и обновляем либо удаляем зашифрованную категорию.
+    pub(super) fn apply_category_change(
+        &self,
+        replacements: &[EncryptedCredential],
+        category_update: Option<&EncryptedCategory>,
+        category_delete_id: Option<&str>,
+    ) -> Result<()> {
+        ensure!(
+            category_update.is_some() ^ category_delete_id.is_some(),
+            "Операция должна обновлять или удалять ровно одну категорию"
+        );
+
+        let mut connection = self.open_existing_connection()?;
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+
+        for entry in replacements {
+            ensure!(
+                entry.payload_version == 2 && !entry.wrapped_dek.is_empty() && !entry.encrypted_payload.is_empty(),
+                "Некорректный зашифрованный конверт записи"
+            );
+            let changed = transaction.execute(
+                "UPDATE entries SET record_type = ?2, wrapped_dek = ?3, encrypted_payload = ?4, payload_version = ?5, updated_at = ?6 WHERE id = ?1",
+                params![entry.id, entry.record_type, entry.wrapped_dek, entry.encrypted_payload, entry.payload_version, entry.updated_at],
+            )?;
+            ensure!(changed == 1, "Запись не найдена при переносе категории");
+        }
+
+        if let Some(category) = category_update {
+            ensure!(
+                category.payload_version == 1 && !category.encrypted_payload.is_empty(),
+                "Некорректный ciphertext категории"
+            );
+            let changed = transaction.execute(
+                "UPDATE categories SET encrypted_payload = ?2, payload_version = ?3, updated_at = ?4 WHERE id = ?1",
+                params![category.id, category.encrypted_payload, category.payload_version, category.updated_at],
+            )?;
+            ensure!(changed == 1, "Категория не найдена для переименования");
+        }
+
+        if let Some(category_id) = category_delete_id {
+            let changed = transaction.execute("DELETE FROM categories WHERE id = ?1", [category_id])?;
+            ensure!(changed == 1, "Категория не найдена для удаления");
+        }
+
+        transaction.commit()?;
+        Ok(())
+    }
+
     /// Удаляем запись транзакционно и проверяем количество удалённых строк.
     pub(super) fn delete_entry(&self, id: &str) -> Result<()> {
         let mut connection = self.open_existing_connection()?;

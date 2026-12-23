@@ -6,12 +6,14 @@
     activeSection: AppSection;
     entries: VaultEntryViewModel[];
     favoriteCount: number;
-    categories: Array<{ id: string; label: string }>;
+    categories: Array<{ id: string; label: string; categoryId?: string }>;
     onNavigate: (section: AppSection, search?: string) => void;
     onAddCategory: () => void;
+    onRenameCategory: (categoryId: string, name: string) => void;
+    onDeleteCategory: (categoryId: string, name: string) => void;
   };
 
-  let { activeSection, entries, favoriteCount, categories, onNavigate, onAddCategory }: Props = $props();
+  let { activeSection, entries, favoriteCount, categories, onNavigate, onAddCategory, onRenameCategory, onDeleteCategory }: Props = $props();
 
   let categoryCounts = $derived(
     entries.reduce<Record<string, number>>((counts, entry) => {
@@ -98,11 +100,19 @@
 
     <div class="category-list">
       {#each categories as category (category.id)}
-        <button class="category-item" onclick={() => onNavigate("all", category.id)}>
-          <span class={`category-dot ${categoryClass(category.id)}`}></span>
-          {category.label}
-          <span class="category-count">{(categoryCounts[category.id] ?? 0).toString().padStart(2, "0")}</span>
-        </button>
+        <div class="category-row">
+          <button class="category-item" onclick={() => onNavigate("all", category.id)}>
+            <span class={`category-dot ${categoryClass(category.id)}`}></span>
+            <span class="category-name">{category.label}</span>
+            <span class="category-count">{(categoryCounts[category.id] ?? 0).toString().padStart(2, "0")}</span>
+          </button>
+          {#if category.categoryId}
+            <span class="category-actions">
+              <button type="button" title={`Переименовать ${category.label}`} aria-label={`Переименовать ${category.label}`} onclick={() => onRenameCategory(category.categoryId!, category.label)}>✎</button>
+              <button type="button" title={`Удалить ${category.label}`} aria-label={`Удалить ${category.label}`} onclick={() => onDeleteCategory(category.categoryId!, category.label)}>×</button>
+            </span>
+          {/if}
+        </div>
       {/each}
     </div>
   </div>
@@ -162,4 +172,11 @@
     border-color: var(--vx-accent);
     background: rgba(87, 152, 255, .1);
   }
+  .category-row { display: flex; align-items: center; gap: 4px; min-width: 0; }
+  .category-row .category-item { flex: 1; min-width: 0; }
+  .category-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .category-actions { display: inline-flex; gap: 2px; opacity: .35; transition: opacity .15s ease; }
+  .category-row:hover .category-actions, .category-row:focus-within .category-actions { opacity: 1; }
+  .category-actions button { width: 23px; height: 24px; padding: 0; border: 1px solid transparent; border-radius: 5px; color: var(--vx-text-secondary); background: transparent; cursor: pointer; font: inherit; font-size: 13px; }
+  .category-actions button:hover { color: var(--vx-text); border-color: var(--vx-border-strong); background: rgba(87,152,255,.1); }
 </style>

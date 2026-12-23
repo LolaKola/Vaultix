@@ -120,6 +120,23 @@ pub struct CreateCategoryRequestDto {
     pub name: String,
 }
 
+/// Запрос переименования категории. ID не раскрывает её зашифрованное имя.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RenameCategoryRequestDto {
+    pub id: String,
+    pub name: String,
+}
+
+/// Удаление категории всегда требует целевую категорию для безопасного переноса записей.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeleteCategoryRequestDto {
+    pub id: String,
+    pub reassign_to: String,
+}
+
+
 /// Настройки безопасности не содержат пользовательских секретов.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

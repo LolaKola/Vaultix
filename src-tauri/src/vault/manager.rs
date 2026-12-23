@@ -11,7 +11,8 @@ use zeroize::Zeroizing;
 use crate::{
     core::dto::{
         CategoryDto, CreateCategoryRequestDto, CreateCredentialRequestDto, CreateVaultRequestDto,
-        CredentialIdRequestDto, CredentialPayloadDto, CredentialRecordDto,
+        DeleteCategoryRequestDto, RenameCategoryRequestDto, CredentialIdRequestDto,
+        CredentialPayloadDto, CredentialRecordDto,
         SaveSecuritySettingsRequestDto, SearchCredentialsRequestDto, SecuritySettingsDto,
         UnlockVaultRequestDto, UpdateCredentialRequestDto, VaultRuntimeStatusDto,
     },
@@ -474,6 +475,105 @@ impl VaultManager {
         })
     }
 
+    /// Переименовываем категорию и одновременно переносим все связанные записи.
+    /// Перешифрование записей и изменение категории фиксируются одной SQLite-транзакцией.
+    pub fn rename_category(&self, request: RenameCategoryRequestDto) -> Result<CategoryDto> {
+        let _transition = self.lock_session_transition()?;
+        validate_record_id(&request.id)?;
+        let name = request.name.trim().to_owned();
+        validate_category_name(&name)?;
+        let master_key = self.active_master_key()?;
+        let encrypted_categories = self.repository.list_categories()?;
+        let mut selected = None;
+
+        for encrypted in encrypted_categories {
+            let category = decrypt_category(&master_key, encrypted.clone())?;
+            if encrypted.id == request.id {
+                selected = Some(encrypted);
+            } else {
+                ensure!(
+                    category.name.to_lowercase() != name.to_lowercase(),
+                    "Категория с таким названием уже существует"
+                );
+            }
+        }
+
+        let existing = selected.context("Пользовательская категория не найдена")?;
+        ensure!(
+            !["Работа", "Личные", "Игры", "Социальные"]
+                .iter()
+                .any(|built_in| built_in.eq_ignore_ascii_case(&name)),
+            "Категория с таким названием уже существует"
+        );
+
+        let timestamp = current_unix_timestamp()?.max(existing.updated_at);
+        let aad = category_aad(&existing.id);
+        let encrypted_payload = crypto::encrypt(&master_key, name.as_bytes(), &aad)?;
+        let replacement = EncryptedCategory {
+            id: existing.id.clone(),
+            encrypted_payload,
+            payload_version: CATEGORY_PAYLOAD_VERSION,
+            created_at: existing.created_at,
+            updated_at: timestamp,
+        };
+        let entries = rewrite_category_entries(
+            &master_key,
+            self.repository.list_entries()?,
+            &decrypt_category(&master_key, existing.clone())?.name,
+            &name,
+        )?;
+        self.repository
+            .apply_category_change(&entries, Some(&replacement), None)?;
+
+        Ok(CategoryDto {
+            id: existing.id,
+            name,
+            created_at: existing.created_at,
+            updated_at: timestamp,
+        })
+    }
+
+    /// Удаляем категорию только после атомарного переноса всех её записей.
+    pub fn delete_category(&self, request: DeleteCategoryRequestDto) -> Result<()> {
+        let _transition = self.lock_session_transition()?;
+        validate_record_id(&request.id)?;
+        let destination = request.reassign_to.trim().to_owned();
+        validate_category_name(&destination)?;
+        let master_key = self.active_master_key()?;
+        let categories = self.repository.list_categories()?;
+        let mut source_name = None;
+        let mut destination_name = ["Работа", "Личные", "Игры", "Социальные"]
+            .iter()
+            .find(|name| name.eq_ignore_ascii_case(&destination))
+            .map(|name| (*name).to_owned());
+
+        for encrypted in categories {
+            let category = decrypt_category(&master_key, encrypted.clone())?;
+            if encrypted.id == request.id {
+                source_name = Some(category.name);
+            } else if category.name.eq_ignore_ascii_case(&destination) {
+                destination_name = Some(category.name);
+            }
+        }
+
+        let source_name = source_name.context("Пользовательская категория не найдена")?;
+        let destination_name =
+            destination_name.context("Целевая категория не существует. Сначала создайте её.")?;
+        ensure!(
+            !source_name.eq_ignore_ascii_case(&destination_name),
+            "Нельзя перенести записи в удаляемую категорию"
+        );
+
+        let entries = rewrite_category_entries(
+            &master_key,
+            self.repository.list_entries()?,
+            &source_name,
+            &destination_name,
+        )?;
+        self.repository
+            .apply_category_change(&entries, None, Some(&request.id))
+    }
+
     /// Создаём запись с независимым DEK. В SQLite попадают только конверты и технические поля.
     pub fn create_credential(
         &self,
@@ -628,6 +728,45 @@ impl VaultManager {
 
         Ok(build_status(storage_state, unlocked))
     }
+}
+
+/// Перешифровываем затронутые записи новым DEK, не меняя их идентификаторы.
+fn rewrite_category_entries(
+    master_key: &[u8; DERIVED_KEY_LENGTH],
+    encrypted_entries: Vec<EncryptedCredential>,
+    source_name: &str,
+    destination_name: &str,
+) -> Result<Vec<EncryptedCredential>> {
+    let mut replacements = Vec::new();
+
+    for encrypted in encrypted_entries {
+        let mut record = decrypt_credential(master_key, encrypted.clone())?;
+        if !record.payload.category.eq_ignore_ascii_case(source_name) {
+            continue;
+        }
+
+        record.payload.category = destination_name.to_owned();
+        let plaintext = Zeroizing::new(
+            serde_json::to_vec(&record.payload).context("Не удалось сериализовать запись")?,
+        );
+        let (wrapped_dek, encrypted_payload) = envelope::seal_record(
+            master_key,
+            &encrypted.id,
+            &record.payload.record_type,
+            plaintext.as_slice(),
+        )?;
+        replacements.push(EncryptedCredential {
+            id: encrypted.id,
+            record_type: record.payload.record_type.clone(),
+            wrapped_dek,
+            encrypted_payload,
+            payload_version: RECORD_PAYLOAD_VERSION,
+            created_at: encrypted.created_at,
+            updated_at: current_unix_timestamp()?.max(encrypted.updated_at),
+        });
+    }
+
+    Ok(replacements)
 }
 
 /// Проверяем допустимый тип и ограничения размера до сериализации и шифрования.
@@ -1034,6 +1173,56 @@ mod tests {
 
         manager.lock_vault()?;
         assert!(manager.list_categories().is_err());
+
+        Ok(())
+    }
+
+    #[test]
+    fn category_rename_and_delete_reassign_entries_without_losing_secrets() -> Result<()> {
+        let directory = create_test_directory()?;
+        let manager = VaultManager::initialize(directory.path.clone())?;
+        manager.create_vault(create_request())?;
+
+        let category = manager.create_category(CreateCategoryRequestDto {
+            name: "Finance".to_owned(),
+        })?;
+        let created = manager.create_credential(CreateCredentialRequestDto {
+            payload: sample_credential("Finance login", "finance-secret"),
+        })?;
+
+        let renamed = manager.rename_category(RenameCategoryRequestDto {
+            id: category.id.clone(),
+            name: "Private Finance".to_owned(),
+        })?;
+        assert_eq!(renamed.name, "Private Finance");
+
+        let after_rename = manager.get_credential(CredentialIdRequestDto {
+            id: created.id.clone(),
+        })?;
+        assert_eq!(after_rename.payload.category, "Private Finance");
+        assert_eq!(after_rename.payload.password, "finance-secret");
+
+        assert!(
+            manager
+                .delete_category(DeleteCategoryRequestDto {
+                    id: category.id.clone(),
+                    reassign_to: "Missing category".to_owned(),
+                })
+                .is_err()
+        );
+        assert_eq!(manager.list_categories()?.len(), 1);
+
+        manager.delete_category(DeleteCategoryRequestDto {
+            id: category.id,
+            reassign_to: "личные".to_owned(),
+        })?;
+
+        let after_delete = manager.get_credential(CredentialIdRequestDto {
+            id: created.id,
+        })?;
+        assert_eq!(after_delete.payload.category, "Личные");
+        assert_eq!(after_delete.payload.password, "finance-secret");
+        assert!(manager.list_categories()?.is_empty());
 
         Ok(())
     }

@@ -5,6 +5,8 @@ import type {
   CategoryDto,
   ClipboardCopyResultDto,
   CreateCategoryRequestDto,
+  DeleteCategoryRequestDto,
+  RenameCategoryRequestDto,
   CreateVaultRequestDto,
   CredentialPayloadDto,
   CredentialRecordDto,
@@ -31,6 +33,8 @@ type CommandResultMap = {
   delete_credential: void;
   list_categories: CategoryDto[];
   create_category: CategoryDto;
+  rename_category: CategoryDto;
+  delete_category: void;
   get_security_settings: SecuritySettingsDto;
   save_security_settings: SecuritySettingsDto;
   record_user_activity: VaultRuntimeStatusDto;
@@ -175,6 +179,18 @@ export function listCategories(): Promise<CategoryDto[]> {
 export function createCategory(name: string): Promise<CategoryDto> {
   const request: CreateCategoryRequestDto = { name };
   return invokeCommand("create_category", { request });
+}
+
+/// Переименовываем категорию; Rust перешифровывает все её записи в одной транзакции.
+export function renameCategory(id: string, name: string): Promise<CategoryDto> {
+  const request: RenameCategoryRequestDto = { id, name };
+  return invokeCommand("rename_category", { request });
+}
+
+/// Удаляем категорию только с обязательным переносом записей в существующую категорию.
+export function deleteCategory(id: string, reassignTo: string): Promise<void> {
+  const request: DeleteCategoryRequestDto = { id, reassignTo };
+  return invokeCommand("delete_category", { request });
 }
 
 /// Загружаем настройки автоблокировки и срока очистки clipboard.

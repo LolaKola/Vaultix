@@ -77,6 +77,16 @@ export type CreateCategoryRequestDto = {
   name: string;
 };
 
+export type RenameCategoryRequestDto = {
+  id: string;
+  name: string;
+};
+
+export type DeleteCategoryRequestDto = {
+  id: string;
+  reassignTo: string;
+};
+
 export type GeneratePasswordRequestDto = {
   length: number;
   uppercase: boolean;

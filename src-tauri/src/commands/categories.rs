@@ -1,7 +1,7 @@
 use anyhow::Result;
 
 use crate::{
-    core::dto::{CategoryDto, CreateCategoryRequestDto},
+    core::dto::{CategoryDto, CreateCategoryRequestDto, DeleteCategoryRequestDto, RenameCategoryRequestDto},
     vault::manager::VaultManager,
 };
 
@@ -39,4 +39,24 @@ pub async fn create_category(
         "создать категорию",
     )
     .await
+}
+
+/// Переименовываем категорию и атомарно обновляем все связанные записи.
+#[tauri::command]
+pub async fn rename_category(
+    manager: tauri::State<'_, VaultManager>,
+    request: RenameCategoryRequestDto,
+) -> Result<CategoryDto, String> {
+    let manager = manager.inner().clone();
+    run_blocking(move || manager.rename_category(request), "переименовать категорию").await
+}
+
+/// Удаляем категорию после обязательного переноса её записей в другую категорию.
+#[tauri::command]
+pub async fn delete_category(
+    manager: tauri::State<'_, VaultManager>,
+    request: DeleteCategoryRequestDto,
+) -> Result<(), String> {
+    let manager = manager.inner().clone();
+    run_blocking(move || manager.delete_category(request), "удалить категорию").await
 }

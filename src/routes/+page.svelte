@@ -30,6 +30,8 @@
     getVaultStatus,
     listCategories,
     createCategory,
+    renameCategory,
+    deleteCategory,
     generatePassword,
     lockVault,
     getSecuritySettings,
@@ -98,7 +100,7 @@
 
     return [
       ...builtInCategories.map((name) => ({ id: name, label: name })),
-      ...customCategories.map((category) => ({ id: category.name, label: category.name })),
+      ...customCategories.map((category) => ({ id: category.name, label: category.name, categoryId: category.id })),
       ...previouslySaved.map((name) => ({ id: name, label: name }))
     ];
   });
@@ -481,6 +483,36 @@
     }
   }
 
+  async function renameExistingCategory(categoryId: string, currentName: string): Promise<void> {
+    const requestedName = window.prompt(`Новое название категории «${currentName}»:`, currentName);
+    if (requestedName === null || !requestedName.trim()) return;
+    try {
+      const updated = await renameCategory(categoryId, requestedName.trim());
+      await Promise.all([refreshCategories(), refreshEntries()]);
+      if (newCategory === currentName) newCategory = updated.name;
+      notify(`Категория «${currentName}» переименована`);
+    } catch (error: unknown) {
+      notify(error instanceof Error ? error.message : "Не удалось переименовать категорию", "error");
+    }
+  }
+
+  async function deleteExistingCategory(categoryId: string, currentName: string): Promise<void> {
+    const destination = window.prompt(
+      `Куда перенести записи из «${currentName}»? Введите название существующей категории:`,
+      "Личные"
+    );
+    if (destination === null || !destination.trim()) return;
+    if (!window.confirm(`Удалить категорию «${currentName}»? Все её записи будут перенесены в «${destination.trim()}».`)) return;
+    try {
+      await deleteCategory(categoryId, destination.trim());
+      await Promise.all([refreshCategories(), refreshEntries()]);
+      if (newCategory === currentName) newCategory = destination.trim();
+      notify(`Категория «${currentName}» удалена, записи перенесены`);
+    } catch (error: unknown) {
+      notify(error instanceof Error ? error.message : "Не удалось удалить категорию", "error");
+    }
+  }
+
   async function saveNewCategory(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     const name = newCategoryName.trim();
@@ -696,6 +728,8 @@
     {categories}
     onNavigate={selectSection}
     onAddCategory={() => showCreateCategoryModal = true}
+    onRenameCategory={renameExistingCategory}
+    onDeleteCategory={deleteExistingCategory}
   />
 
   <main class="main-area">

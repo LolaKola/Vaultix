@@ -411,7 +411,9 @@ impl VaultRepository {
 
         for entry in replacements {
             ensure!(
-                entry.payload_version == 2 && !entry.wrapped_dek.is_empty() && !entry.encrypted_payload.is_empty(),
+                entry.payload_version == 2
+                    && !entry.wrapped_dek.is_empty()
+                    && !entry.encrypted_payload.is_empty(),
                 "Некорректный зашифрованный конверт записи"
             );
             let changed = transaction.execute(
@@ -434,7 +436,8 @@ impl VaultRepository {
         }
 
         if let Some(category_id) = category_delete_id {
-            let changed = transaction.execute("DELETE FROM categories WHERE id = ?1", [category_id])?;
+            let changed =
+                transaction.execute("DELETE FROM categories WHERE id = ?1", [category_id])?;
             ensure!(changed == 1, "Категория не найдена для удаления");
         }
 

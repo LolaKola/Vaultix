@@ -136,7 +136,6 @@ pub struct DeleteCategoryRequestDto {
     pub reassign_to: String,
 }
 
-
 /// Настройки безопасности не содержат пользовательских секретов.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

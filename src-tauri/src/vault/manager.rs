@@ -11,10 +11,10 @@ use zeroize::Zeroizing;
 use crate::{
     core::dto::{
         CategoryDto, CreateCategoryRequestDto, CreateCredentialRequestDto, CreateVaultRequestDto,
-        DeleteCategoryRequestDto, RenameCategoryRequestDto, CredentialIdRequestDto,
-        CredentialPayloadDto, CredentialRecordDto,
-        SaveSecuritySettingsRequestDto, SearchCredentialsRequestDto, SecuritySettingsDto,
-        UnlockVaultRequestDto, UpdateCredentialRequestDto, VaultRuntimeStatusDto,
+        CredentialIdRequestDto, CredentialPayloadDto, CredentialRecordDto,
+        DeleteCategoryRequestDto, RenameCategoryRequestDto, SaveSecuritySettingsRequestDto,
+        SearchCredentialsRequestDto, SecuritySettingsDto, UnlockVaultRequestDto,
+        UpdateCredentialRequestDto, VaultRuntimeStatusDto,
     },
     security::{
         crypto,
@@ -1217,9 +1217,7 @@ mod tests {
             reassign_to: "личные".to_owned(),
         })?;
 
-        let after_delete = manager.get_credential(CredentialIdRequestDto {
-            id: created.id,
-        })?;
+        let after_delete = manager.get_credential(CredentialIdRequestDto { id: created.id })?;
         assert_eq!(after_delete.payload.category, "Личные");
         assert_eq!(after_delete.payload.password, "finance-secret");
         assert!(manager.list_categories()?.is_empty());

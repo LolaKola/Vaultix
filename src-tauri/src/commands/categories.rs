@@ -1,7 +1,9 @@
 use anyhow::Result;
 
 use crate::{
-    core::dto::{CategoryDto, CreateCategoryRequestDto, DeleteCategoryRequestDto, RenameCategoryRequestDto},
+    core::dto::{
+        CategoryDto, CreateCategoryRequestDto, DeleteCategoryRequestDto, RenameCategoryRequestDto,
+    },
     vault::manager::VaultManager,
 };
 
@@ -48,7 +50,11 @@ pub async fn rename_category(
     request: RenameCategoryRequestDto,
 ) -> Result<CategoryDto, String> {
     let manager = manager.inner().clone();
-    run_blocking(move || manager.rename_category(request), "переименовать категорию").await
+    run_blocking(
+        move || manager.rename_category(request),
+        "переименовать категорию",
+    )
+    .await
 }
 
 /// Удаляем категорию после обязательного переноса её записей в другую категорию.
@@ -58,5 +64,9 @@ pub async fn delete_category(
     request: DeleteCategoryRequestDto,
 ) -> Result<(), String> {
     let manager = manager.inner().clone();
-    run_blocking(move || manager.delete_category(request), "удалить категорию").await
+    run_blocking(
+        move || manager.delete_category(request),
+        "удалить категорию",
+    )
+    .await
 }

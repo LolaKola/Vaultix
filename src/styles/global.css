@@ -1567,3 +1567,38 @@ input {
     display: none;
   }
 }
+
+/* Выбор строки и переключение избранного — независимые доступные действия. */
+.entry-row {
+  grid-template-columns: minmax(0, 1fr) 24px;
+  cursor: default;
+}
+.entry-select {
+  display: grid;
+  grid-template-columns: minmax(125px, 1.7fr) minmax(80px, 1fr) 72px;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  width: 100%;
+  padding: 0;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+}
+.entry-select:focus-visible {
+  outline: 2px solid var(--vx-accent);
+  outline-offset: 3px;
+  border-radius: 6px;
+}
+.entry-select:hover .entry-text strong { color: #ffffff; }
+@media (max-width: 1120px) {
+  .entry-select { grid-template-columns: minmax(110px, 1.5fr) minmax(65px, .8fr) 62px; gap: 5px; }
+}
+@media (max-width: 850px) {
+  .entry-select { grid-template-columns: minmax(110px, 1.5fr) minmax(65px, .8fr) 62px; }
+}
+
+.entry-actions .mini-action { width: 24px; height: 24px; }

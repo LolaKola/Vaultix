@@ -1,0 +1,35 @@
+<script lang="ts">
+  import type { Snippet } from "svelte";
+
+  let {
+    text,
+    children,
+    placement = "top"
+  } = $props<{
+    text: string;
+    children: Snippet;
+    placement?: "top" | "bottom";
+  }>();
+</script>
+
+<span class="ui-tooltip-host" class:bottom={placement === "bottom"}>
+  {@render children()}
+  <span class="ui-tooltip-content" role="tooltip">{text}</span>
+</span>
+
+<style>
+  .ui-tooltip-host { position: relative; display: inline-flex; min-width: 0; }
+  .ui-tooltip-content {
+    position: absolute; z-index: 50; left: 50%; bottom: calc(100% + 7px);
+    width: max-content; max-width: 220px; padding: 6px 8px;
+    color: #e8edf5; background: #303a49; border: 1px solid var(--vx-border-strong);
+    border-radius: 6px; box-shadow: 0 8px 20px rgba(0,0,0,.24);
+    opacity: 0; pointer-events: none; transform: translate(-50%, 3px);
+    font-size: 9px; line-height: 1.4; text-align: center;
+    transition: opacity 120ms ease, transform 120ms ease;
+  }
+  .bottom .ui-tooltip-content { top: calc(100% + 7px); bottom: auto; transform: translate(-50%, -3px); }
+  .ui-tooltip-host:hover .ui-tooltip-content,
+  .ui-tooltip-host:focus-within .ui-tooltip-content { opacity: 1; transform: translate(-50%, 0); }
+  @media (prefers-reduced-motion: reduce) { .ui-tooltip-content { transition: none; } }
+</style>

@@ -1,20 +1,18 @@
 
 <script lang="ts">
   import VaultAccess from "$lib/features/auth/VaultAccess.svelte";
+  import Button from "$lib/components/ui/Button.svelte";
+  import IconButton from "$lib/components/ui/IconButton.svelte";
+  import Input from "$lib/components/ui/Input.svelte";
+  import Dropdown from "$lib/components/ui/Dropdown.svelte";
+  import Dialog from "$lib/components/ui/Dialog.svelte";
+  import Tooltip from "$lib/components/ui/Tooltip.svelte";
+  import Toast from "$lib/components/feedback/Toast.svelte";
+  import EntryList from "$lib/features/vault/EntryList.svelte";
+  import EntryDetails from "$lib/features/vault/EntryDetails.svelte";
+  import type { VaultEntryViewModel } from "$lib/types/vault";
 
   type Section = "overview" | "all" | "favorites" | "generator" | "security" | "settings";
-
-  type VaultEntry = {
-    id: number;
-    title: string;
-    username: string;
-    website: string;
-    category: string;
-    initials: string;
-    color: string;
-    favorite: boolean;
-    updated: string;
-  };
 
   const navigation: {
     id: Section;
@@ -36,14 +34,21 @@
   let selectedEntryId = $state<number>(1);
 
   let showCreateModal = $state(false);
-  let showPassword = $state(false);
   let notification = $state("");
 
   let newTitle = $state("");
   let newUsername = $state("");
   let newWebsite = $state("");
+  let newCategory = $state("Личные");
 
-  let entries = $state<VaultEntry[]>([
+  const categoryOptions = [
+    { value: "Работа", label: "Работа" },
+    { value: "Личные", label: "Личные" },
+    { value: "Игры", label: "Игры" },
+    { value: "Социальные", label: "Социальные" }
+  ];
+
+  let entries = $state<VaultEntryViewModel[]>([
     {
       id: 1,
       title: "GitHub",
@@ -105,25 +110,6 @@
     entries.find((entry) => entry.id === selectedEntryId) ?? entries[0]
   );
 
-  let filteredEntries = $derived.by(() => {
-    const query = searchQuery.trim().toLowerCase();
-
-    return entries.filter((entry) => {
-      const matchesSearch =
-        !query ||
-        entry.title.toLowerCase().includes(query) ||
-        entry.username.toLowerCase().includes(query) ||
-        entry.website.toLowerCase().includes(query);
-
-      const matchesSection =
-        activeSection === "favorites"
-          ? entry.favorite
-          : true;
-
-      return matchesSearch && matchesSection;
-    });
-  });
-
   let sectionTitle = $derived(
     navigation.find((item) => item.id === activeSection)?.label ?? "Обзор"
   );
@@ -145,7 +131,6 @@
   function selectSection(section: Section) {
     activeSection = section;
     searchQuery = "";
-    showPassword = false;
   }
 
   function toggleFavorite(id: number) {
@@ -165,12 +150,12 @@
 
     const id = Math.max(0, ...entries.map((entry) => entry.id)) + 1;
 
-    const entry: VaultEntry = {
+    const entry: VaultEntryViewModel = {
       id,
       title: newTitle.trim(),
       username: newUsername.trim(),
       website: newWebsite.trim() || "Не указан",
-      category: "Личные",
+      category: newCategory,
       initials: newTitle.trim().slice(0, 2).toUpperCase(),
       color: "#5798ff",
       favorite: false,
@@ -183,6 +168,7 @@
     newTitle = "";
     newUsername = "";
     newWebsite = "";
+    newCategory = "Личные";
 
     showCreateModal = false;
     activeSection = "all";
@@ -198,6 +184,18 @@
       notify("Логин скопирован");
     } catch {
       notify("Не удалось получить доступ к буферу обмена");
+    }
+  }
+
+  function handleEntryAction(action: string) {
+    if (!selectedEntry) return;
+
+    if (action === "favorite") {
+      toggleFavorite(selectedEntry.id);
+    } else if (action === "copy") {
+      void copyUsername();
+    } else if (action === "edit") {
+      notify("Редактирование подключим вместе с Backend");
     }
   }
 </script>
@@ -353,33 +351,23 @@
           DEMO PREVIEW
         </div>
 
-        <button
-          class="icon-button notification-button"
-          title="Уведомления"
-          aria-label="Уведомления"
-          onclick={() => notify("Новых уведомлений нет")}
-        >
-          <svg viewBox="0 0 24 24"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9ZM10 21h4"/></svg>
-          <i></i>
-        </button>
+        <Tooltip text="Уведомления">
+          <IconButton class="icon-button notification-button" title="Уведомления" ariaLabel="Уведомления" onclick={() => notify("Новых уведомлений нет")}>
+            <svg viewBox="0 0 24 24"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9ZM10 21h4"/></svg>
+            <i></i>
+          </IconButton>
+        </Tooltip>
 
-        <button
-          class="icon-button vault-lock-button"
-          title="Вернуться к экрану доступа"
-          aria-label="Заблокировать демонстрационный просмотр"
-          onclick={() => {
+        <Tooltip text="Вернуться к экрану доступа">
+          <IconButton class="icon-button vault-lock-button" title="Вернуться к экрану доступа" ariaLabel="Заблокировать демонстрационный просмотр" onclick={() => {
             showVaultAccess = true;
             showCreateModal = false;
             activeSection = "overview";
             searchQuery = "";
-            showPassword = false;
-          }}
-        >
-          <svg viewBox="0 0 24 24">
-            <rect x="4" y="10" width="16" height="11" rx="2"/>
-            <path d="M8 10V7a4 4 0 0 1 8 0v3"/>
-          </svg>
-        </button>
+          }}>
+            <svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+          </IconButton>
+        </Tooltip>
 
         <div class="topbar-divider"></div>
 
@@ -402,10 +390,10 @@
             <p>Все ваши важные данные в одном защищённом месте.</p>
           </div>
 
-          <button class="primary-button" onclick={() => showCreateModal = true}>
+          <Button class="primary-button" onclick={() => showCreateModal = true}>
             <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
             Добавить запись
-          </button>
+          </Button>
         </div>
 
         <div class="demo-warning">
@@ -455,192 +443,22 @@
         {/if}
 
         <div class="workspace-grid">
-          <section class="entries-panel">
-            <div class="panel-heading">
-              <div>
-                <h2>{activeSection === "favorites" ? "Избранные записи" : "Ваши записи"}</h2>
-                <p>Управляйте своими учётными данными</p>
-              </div>
+          <EntryList
+            entries={entries}
+            bind:selectedEntryId
+            bind:searchQuery
+            favoritesOnly={activeSection === "favorites"}
+            onFavorite={toggleFavorite}
+            onFilter={() => notify("Фильтры появятся в следующем обновлении")}
+          />
 
-              <div class="panel-tools">
-                <label class="search-box">
-                  <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m16 16 4 4"/></svg>
-                  <input
-                    bind:value={searchQuery}
-                    placeholder="Поиск..."
-                    aria-label="Поиск записей"
-                  />
-                  <kbd>⌘ K</kbd>
-                </label>
-
-                <button class="icon-button filter-button" title="Фильтр" onclick={() => notify("Фильтры появятся в следующем обновлении")}>
-                  <svg viewBox="0 0 24 24"><path d="M4 7h16M7 12h10m-7 5h4"/></svg>
-                </button>
-              </div>
-            </div>
-
-            <div class="entries-table">
-              <div class="table-header">
-                <span>НАЗВАНИЕ</span>
-                <span>КАТЕГОРИЯ</span>
-                <span>ОБНОВЛЕНО</span>
-                <span></span>
-              </div>
-
-              {#each filteredEntries as entry (entry.id)}
-                <div
-                  role="button"
-                  tabindex="0"
-                  class="entry-row"
-                  class:selected={selectedEntryId === entry.id}
-                  onclick={() => {
-                    selectedEntryId = entry.id;
-                    showPassword = false;
-                  }}
-                  onkeydown={(event) => {
-                    if (event.key === "Enter" || event.key === " ") {
-                      event.preventDefault();
-                      selectedEntryId = entry.id;
-                      showPassword = false;
-                    }
-                  }}
-                >
-                  <span class="entry-name">
-                    <span class="entry-logo" style:--entry-color={entry.color}>
-                      {entry.initials}
-                    </span>
-                    <span class="entry-text">
-                      <strong>{entry.title}</strong>
-                      <small>{entry.username}</small>
-                    </span>
-                  </span>
-
-                  <span class="entry-category">
-                    <span
-                      class="category-dot"
-                      class:work={entry.category === "Работа"}
-                      class:personal={entry.category === "Личные"}
-                      class:games={entry.category === "Игры"}
-                    ></span>
-                    {entry.category}
-                  </span>
-
-                  <span class="entry-date">{entry.updated}</span>
-
-                  <span class="entry-actions">
-                    <button
-                      class="mini-action"
-                      class:favorite-active={entry.favorite}
-                      title="Избранное"
-                      aria-label="Переключить избранное"
-                      onclick={(event) => {
-                        event.stopPropagation();
-                        toggleFavorite(entry.id);
-                      }}
-                    >
-                      <svg viewBox="0 0 24 24">
-                        <path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9L12 3Z"/>
-                      </svg>
-                    </button>
-                  </span>
-                </div>
-              {/each}
-
-              {#if filteredEntries.length === 0}
-                <div class="empty-state">
-                  <div class="empty-icon">
-                    <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m16 16 4 4"/></svg>
-                  </div>
-                  <strong>Ничего не найдено</strong>
-                  <span>Попробуйте изменить поисковый запрос.</span>
-                </div>
-              {/if}
-            </div>
-
-            <div class="table-footer">
-              <span>Показано <strong>{filteredEntries.length}</strong> из {entries.length} записей</span>
-              <span class="sync-label"><span></span> Локальный предпросмотр</span>
-            </div>
-          </section>
-
-          <aside class="details-panel">
-            {#if selectedEntry}
-              <div class="details-heading">
-                <div>
-                  <span class="section-overline">ПРЕДПРОСМОТР</span>
-                  <h2>Детали записи</h2>
-                </div>
-                <button class="icon-button" title="Дополнительные действия" onclick={() => notify("Действия появятся после подключения Backend")}>
-                  <svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg>
-                </button>
-              </div>
-
-              <div class="detail-identity">
-                <div class="detail-logo" style:--entry-color={selectedEntry.color}>
-                  {selectedEntry.initials}
-                </div>
-                <h3>{selectedEntry.title}</h3>
-                <span>{selectedEntry.category}</span>
-                <button
-                  class="detail-favorite"
-                  class:favorite-active={selectedEntry.favorite}
-                  title="Добавить в избранное"
-                  onclick={() => toggleFavorite(selectedEntry.id)}
-                >
-                  <svg viewBox="0 0 24 24"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9L12 3Z"/></svg>
-                </button>
-              </div>
-
-              <div class="detail-divider"></div>
-
-              <div class="detail-field">
-                <div class="field-heading">
-                  <span>Имя пользователя</span>
-                  <button onclick={copyUsername}>Копировать</button>
-                </div>
-                <div class="field-value">
-                  <span>{selectedEntry.username}</span>
-                  <svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg>
-                </div>
-              </div>
-
-              <div class="detail-field">
-                <div class="field-heading">
-                  <span>Пароль</span>
-                  <span class="demo-field-label">НЕ ПОДКЛЮЧЁН</span>
-                </div>
-                <div class="field-value password-value">
-                  <span>••••••••••••</span>
-                  <svg viewBox="0 0 24 24"><rect x="3" y="10" width="18" height="11" rx="2"/><path d="M7 10V7a5 5 0 0 1 10 0v3"/></svg>
-                </div>
-              </div>
-
-              <div class="detail-field">
-                <div class="field-heading">
-                  <span>Веб-сайт</span>
-                  <span>АДРЕС</span>
-                </div>
-                <div class="field-value">
-                  <span class="website-value">{selectedEntry.website}</span>
-                  <svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9"/><path d="M18 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h5"/></svg>
-                </div>
-              </div>
-
-              <div class="detail-meta">
-                <span>Последнее изменение</span>
-                <strong>{selectedEntry.updated}</strong>
-              </div>
-
-              <button class="detail-edit-button" onclick={() => notify("Редактирование подключим вместе с Backend")}>
-                <svg viewBox="0 0 24 24"><path d="m15 5 4 4M4 20l4-.8L19 8a2.8 2.8 0 0 0-4-4L4 15l0 5Z"/></svg>
-                Редактировать запись
-              </button>
-            {:else}
-              <div class="empty-state">
-                <strong>Выберите запись</strong>
-              </div>
-            {/if}
-          </aside>
+          <EntryDetails
+            entry={selectedEntry}
+            onFavorite={toggleFavorite}
+            onCopyUsername={copyUsername}
+            onEdit={() => notify("Редактирование подключим вместе с Backend")}
+            onAction={handleEntryAction}
+          />
         </div>
       {:else if activeSection === "generator"}
         <div class="page-heading">
@@ -725,60 +543,39 @@
 </div>
 {/if}
 
-{#if showCreateModal}
-  <div class="modal-backdrop" role="presentation" onclick={(event) => {
-    if (event.target === event.currentTarget) showCreateModal = false;
-  }}>
-    <section class="create-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
-      <div class="modal-heading">
-        <div>
-          <span class="section-overline">НОВАЯ ЗАПИСЬ</span>
-          <h2 id="modal-title">Добавить учётную запись</h2>
-          <p>Создание демонстрационной записи.</p>
-        </div>
-        <button class="icon-button" title="Закрыть" onclick={() => showCreateModal = false}>
-          <svg viewBox="0 0 24 24"><path d="m18 6-12 12M6 6l12 12"/></svg>
-        </button>
+<Dialog bind:open={showCreateModal} title="Добавить учётную запись" class="modal-backdrop">
+  <section class="create-modal">
+    <div class="modal-heading">
+      <div>
+        <span class="section-overline">НОВАЯ ЗАПИСЬ</span>
+        <h2 id="modal-title">Добавить учётную запись</h2>
+        <p>Создание демонстрационной записи.</p>
+      </div>
+      <IconButton class="icon-button" title="Закрыть" ariaLabel="Закрыть окно" onclick={() => showCreateModal = false}>
+        <svg viewBox="0 0 24 24"><path d="m18 6-12 12M6 6l12 12"/></svg>
+      </IconButton>
+    </div>
+
+    <form onsubmit={createEntry}>
+      <Input bind:value={newTitle} label="Название" class="form-label" placeholder="Например, GitHub" required maxLength={80}/>
+      <Input bind:value={newUsername} label="Имя пользователя" class="form-label" placeholder="user@example.com" required maxLength={160}/>
+      <Input bind:value={newWebsite} label="Веб-сайт" class="form-label" placeholder="https://example.com" maxLength={300}/>
+      <Dropdown bind:value={newCategory} label="Категория" options={categoryOptions}/>
+
+      <div class="modal-warning">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>
+        Данные останутся только в памяти интерфейса и будут потеряны после перезапуска.
       </div>
 
-      <form onsubmit={createEntry}>
-        <label class="form-label">
-          Название
-          <input bind:value={newTitle} placeholder="Например, GitHub" required maxlength="80"/>
-        </label>
+      <div class="modal-actions">
+        <Button type="button" variant="secondary" class="secondary-button" onclick={() => showCreateModal = false}>Отмена</Button>
+        <Button type="submit" class="primary-button">
+          <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+          Добавить
+        </Button>
+      </div>
+    </form>
+  </section>
+</Dialog>
 
-        <label class="form-label">
-          Имя пользователя
-          <input bind:value={newUsername} placeholder="user@example.com" required maxlength="160"/>
-        </label>
-
-        <label class="form-label">
-          Веб-сайт
-          <input bind:value={newWebsite} placeholder="https://example.com" maxlength="300"/>
-        </label>
-
-        <div class="modal-warning">
-          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>
-          Данные останутся только в памяти интерфейса и будут потеряны после перезапуска.
-        </div>
-
-        <div class="modal-actions">
-          <button type="button" class="secondary-button" onclick={() => showCreateModal = false}>
-            Отмена
-          </button>
-          <button type="submit" class="primary-button">
-            <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
-            Добавить
-          </button>
-        </div>
-      </form>
-    </section>
-  </div>
-{/if}
-
-{#if notification}
-  <div class="toast">
-    <svg viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></svg>
-    {notification}
-  </div>
-{/if}
+<Toast message={notification} />

@@ -1,0 +1,99 @@
+<script lang="ts">
+  import type { VaultEntryViewModel } from "$lib/types/vault";
+  import SearchInput from "$lib/components/ui/SearchInput.svelte";
+  import IconButton from "$lib/components/ui/IconButton.svelte";
+  import Tooltip from "$lib/components/ui/Tooltip.svelte";
+
+  let {
+    entries,
+    selectedEntryId = $bindable(0),
+    searchQuery = $bindable(""),
+    favoritesOnly = false,
+    onFavorite,
+    onFilter
+  } = $props<{
+    entries: VaultEntryViewModel[];
+    selectedEntryId?: number;
+    searchQuery?: string;
+    favoritesOnly?: boolean;
+    onFavorite: (entryId: number) => void;
+    onFilter: () => void;
+  }>();
+
+  let filteredEntries = $derived.by(() => {
+    const query = searchQuery.trim().toLowerCase();
+
+    return entries.filter((entry) => {
+      const matchesSearch =
+        !query ||
+        entry.title.toLowerCase().includes(query) ||
+        entry.username.toLowerCase().includes(query) ||
+        entry.website.toLowerCase().includes(query) ||
+        entry.category.toLowerCase().includes(query);
+
+      return matchesSearch && (!favoritesOnly || entry.favorite);
+    });
+  });
+
+  function selectEntry(entryId: number) {
+    selectedEntryId = entryId;
+  }
+</script>
+
+<section class="entries-panel">
+  <div class="panel-heading">
+    <div>
+      <h2>{favoritesOnly ? "Избранные записи" : "Ваши записи"}</h2>
+      <p>Управляйте своими учётными данными</p>
+    </div>
+    <div class="panel-tools">
+      <SearchInput bind:value={searchQuery} placeholder="Поиск..." ariaLabel="Поиск записей" shortcut="⌘ K" class="search-box"/>
+      <Tooltip text="Фильтры появятся после подключения каталога фильтрации">
+        <IconButton class="icon-button filter-button" title="Фильтр" ariaLabel="Фильтр записей" onclick={onFilter}>
+          <svg viewBox="0 0 24 24"><path d="M4 7h16M7 12h10m-7 5h4"/></svg>
+        </IconButton>
+      </Tooltip>
+    </div>
+  </div>
+
+  <div class="entries-table">
+    <div class="table-header">
+      <span>НАЗВАНИЕ</span><span>КАТЕГОРИЯ</span><span>ОБНОВЛЕНО</span><span></span>
+    </div>
+
+    {#each filteredEntries as entry (entry.id)}
+      <div class="entry-row" class:selected={selectedEntryId === entry.id}>
+        <button type="button" class="entry-select" aria-pressed={selectedEntryId === entry.id} onclick={() => selectEntry(entry.id)}>
+          <span class="entry-name">
+            <span class="entry-logo" style:--entry-color={entry.color}>{entry.initials}</span>
+            <span class="entry-text"><strong>{entry.title}</strong><small>{entry.username}</small></span>
+          </span>
+          <span class="entry-category">
+            <span class="category-dot" class:work={entry.category === "Работа"} class:personal={entry.category === "Личные"} class:games={entry.category === "Игры"}></span>
+            {entry.category}
+          </span>
+          <span class="entry-date">{entry.updated}</span>
+        </button>
+
+        <span class="entry-actions">
+          <button class="mini-action" class:favorite-active={entry.favorite} title={entry.favorite ? "Убрать из избранного" : "Добавить в избранное"} aria-label={entry.favorite ? "Убрать из избранного" : "Добавить в избранное"} onclick={() => onFavorite(entry.id)}>
+            <svg viewBox="0 0 24 24"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9L12 3Z"/></svg>
+          </button>
+        </span>
+      </div>
+    {/each}
+
+    {#if filteredEntries.length === 0}
+      <div class="empty-state">
+        <div class="empty-icon"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m16 16 4 4"/></svg></div>
+        <strong>Ничего не найдено</strong>
+        <span>Попробуйте изменить поисковый запрос.</span>
+      </div>
+    {/if}
+  </div>
+
+  <div class="table-footer">
+    <span>Показано <strong>{filteredEntries.length}</strong> из {entries.length} записей</span>
+    <span class="sync-label"><span></span> Локальный предпросмотр</span>
+  </div>
+</section>

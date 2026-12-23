@@ -1,20 +1,18 @@
 
 <script lang="ts">
+    import PasswordInput from "$lib/components/ui/PasswordInput.svelte";
+
     type AccessScreen = "welcome" | "create" | "unlock";
 
     let { onPreview }: { onPreview: () => void } = $props();
 
     let screen = $state<AccessScreen>("welcome");
-    let passwordVisible = $state(false);
-    let confirmVisible = $state(false);
     let message = $state("");
 
     // Переключаем экраны без передачи секретных данных между компонентами.
     function navigate(next: AccessScreen) {
         screen = next;
         message = "";
-        passwordVisible = false;
-        confirmVisible = false;
     }
 
     // Обрабатываем только демонстрационную отправку формы.
@@ -28,8 +26,6 @@
             form.reset();
         }
 
-        passwordVisible = false;
-        confirmVisible = false;
 
         message = "Демонстрационный режим: введённые значения очищены. Подключение Backend ещё не выполнено.";
     }
@@ -241,41 +237,7 @@
             </p>
 
             <form class="auth-form" onsubmit={handleDemoSubmit}>
-            <label class="auth-input-label" for="master-password">
-                Мастер-пароль
-            </label>
-
-            <div class="auth-input-wrap">
-                <input
-                id="master-password"
-                name="master-password"
-                type={passwordVisible ? "text" : "password"}
-                placeholder="Введите мастер-пароль"
-                autocomplete="new-password"
-                minlength="12"
-                required
-                />
-
-                <button
-                type="button"
-                class="auth-visibility"
-                aria-label={passwordVisible ? "Скрыть пароль" : "Показать пароль"}
-                onclick={() => passwordVisible = !passwordVisible}
-                >
-                {#if passwordVisible}
-                    <svg viewBox="0 0 24 24">
-                    <path d="M3 3 21 21"/>
-                    <path d="M10.6 10.6a2 2 0 0 0 2.8 2.8"/>
-                    <path d="M9.9 5.2A11 11 0 0 1 12 5c5 0 8.5 3.5 10 7-0.5 1.2-1.2 2.2-2 3.1M6.2 6.2C3.9 7.5 2.6 9.5 2 12c1.5 3.5 5 7 10 7 1.3 0 2.5-.3 3.6-.7"/>
-                    </svg>
-                {:else}
-                    <svg viewBox="0 0 24 24">
-                    <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/>
-                    <circle cx="12" cy="12" r="3"/>
-                    </svg>
-                {/if}
-                </button>
-            </div>
+            <PasswordInput id="master-password" name="master-password" label="Мастер-пароль" placeholder="Введите мастер-пароль" autocomplete="new-password" minLength={12} required/>
 
             <div class="auth-password-requirements">
                 <span>Минимальные требования</span>
@@ -284,33 +246,7 @@
                 <div><i></i> Не используйте повторяющиеся пароли</div>
             </div>
 
-            <label class="auth-input-label" for="confirm-password">
-                Подтверждение мастер-пароля
-            </label>
-
-            <div class="auth-input-wrap">
-                <input
-                id="confirm-password"
-                name="confirm-password"
-                type={confirmVisible ? "text" : "password"}
-                placeholder="Повторите мастер-пароль"
-                autocomplete="new-password"
-                minlength="12"
-                required
-                />
-
-                <button
-                type="button"
-                class="auth-visibility"
-                aria-label={confirmVisible ? "Скрыть пароль" : "Показать пароль"}
-                onclick={() => confirmVisible = !confirmVisible}
-                >
-                <svg viewBox="0 0 24 24">
-                    <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/>
-                    <circle cx="12" cy="12" r="3"/>
-                </svg>
-                </button>
-            </div>
+            <PasswordInput id="confirm-password" name="confirm-password" label="Подтверждение мастер-пароля" placeholder="Повторите мастер-пароль" autocomplete="new-password" minLength={12} required/>
 
             <div class="auth-prototype-warning">
                 <svg viewBox="0 0 24 24">
@@ -372,40 +308,7 @@
             </p>
 
             <form class="auth-form" onsubmit={handleDemoSubmit}>
-            <label class="auth-input-label" for="unlock-password">
-                Мастер-пароль
-            </label>
-
-            <div class="auth-input-wrap">
-                <input
-                id="unlock-password"
-                name="unlock-password"
-                type={passwordVisible ? "text" : "password"}
-                placeholder="Введите мастер-пароль"
-                autocomplete="current-password"
-                required
-                />
-
-                <button
-                type="button"
-                class="auth-visibility"
-                aria-label={passwordVisible ? "Скрыть пароль" : "Показать пароль"}
-                onclick={() => passwordVisible = !passwordVisible}
-                >
-                {#if passwordVisible}
-                    <svg viewBox="0 0 24 24">
-                    <path d="M3 3 21 21"/>
-                    <path d="M10.6 10.6a2 2 0 0 0 2.8 2.8"/>
-                    <path d="M9.9 5.2A11 11 0 0 1 12 5c5 0 8.5 3.5 10 7-0.5 1.2-1.2 2.2-2 3.1M6.2 6.2C3.9 7.5 2.6 9.5 2 12c1.5 3.5 5 7 10 7 1.3 0 2.5-.3 3.6-.7"/>
-                    </svg>
-                {:else}
-                    <svg viewBox="0 0 24 24">
-                    <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/>
-                    <circle cx="12" cy="12" r="3"/>
-                    </svg>
-                {/if}
-                </button>
-            </div>
+            <PasswordInput id="unlock-password" name="unlock-password" label="Мастер-пароль" placeholder="Введите мастер-пароль" autocomplete="current-password" required/>
 
             <div class="unlock-hint">
                 <svg viewBox="0 0 24 24">

@@ -17,15 +17,19 @@ pub(crate) fn encrypt(key: &[u8; 32], plaintext: &[u8], aad: &[u8]) -> Result<Ve
         .map_err(|_| anyhow::anyhow!("Некорректный ключ XChaCha20-Poly1305"))?;
 
     // Для каждого шифрования создаётся новый случайный nonce.
-    let mut nonce = [0_u8; NONCE_LENGTH];
+    let mut nonce_bytes = [0_u8; NONCE_LENGTH];
 
-    getrandom::fill(&mut nonce).map_err(|error| {
+    getrandom::fill(&mut nonce_bytes).map_err(|error| {
         anyhow::anyhow!("Системный генератор случайных чисел недоступен: {error}")
     })?;
 
+    // TryFrom проверяет размер nonce без deprecated from_slice и без panic.
+    let nonce = XNonce::try_from(&nonce_bytes[..])
+        .map_err(|_| anyhow::anyhow!("Некорректная длина nonce XChaCha20"))?;
+
     let ciphertext = cipher
         .encrypt(
-            XNonce::from_slice(&nonce),
+            &nonce,
             Payload {
                 msg: plaintext,
                 aad,
@@ -36,7 +40,7 @@ pub(crate) fn encrypt(key: &[u8; 32], plaintext: &[u8], aad: &[u8]) -> Result<Ve
     // Формат конверта: nonce || ciphertext || authentication tag.
     let mut envelope = Vec::with_capacity(NONCE_LENGTH + ciphertext.len());
 
-    envelope.extend_from_slice(&nonce);
+    envelope.extend_from_slice(&nonce_bytes);
     envelope.extend_from_slice(&ciphertext);
 
     Ok(envelope)
@@ -52,12 +56,15 @@ pub(crate) fn decrypt(key: &[u8; 32], envelope: &[u8], aad: &[u8]) -> Result<Zer
     let cipher = XChaCha20Poly1305::new_from_slice(key)
         .map_err(|_| anyhow::anyhow!("Некорректный ключ XChaCha20-Poly1305"))?;
 
-    let nonce = XNonce::from_slice(&envelope[..NONCE_LENGTH]);
+    // TryFrom проверяет размер nonce без deprecated from_slice и без panic.
+    let nonce = XNonce::try_from(&envelope[..NONCE_LENGTH])
+        .map_err(|_| anyhow::anyhow!("Некорректная длина nonce XChaCha20"))?;
+
     let ciphertext = &envelope[NONCE_LENGTH..];
 
     let plaintext = cipher
         .decrypt(
-            nonce,
+            &nonce,
             Payload {
                 msg: ciphertext,
                 aad,
@@ -71,7 +78,7 @@ pub(crate) fn decrypt(key: &[u8; 32], envelope: &[u8], aad: &[u8]) -> Result<Zer
 
 #[cfg(test)]
 mod tests {
-    use super::{decrypt, encrypt};
+    use super::{AUTH_TAG_LENGTH, NONCE_LENGTH, decrypt, encrypt};
 
     #[test]
     fn encrypted_payload_can_be_decrypted() {
@@ -108,5 +115,13 @@ mod tests {
             encrypt(&key, b"payload", b"vaultix:correct-context").expect("Encryption must succeed");
 
         assert!(decrypt(&key, &encrypted, b"vaultix:wrong-context",).is_err());
+    }
+
+    #[test]
+    fn decrypt_rejects_truncated_envelope() {
+        let key = [13_u8; 32];
+        let truncated = vec![0_u8; NONCE_LENGTH + AUTH_TAG_LENGTH - 1];
+
+        assert!(decrypt(&key, &truncated, b"vaultix:test:v1").is_err());
     }
 }

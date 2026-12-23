@@ -377,7 +377,8 @@ mod tests {
     fn vault_creation_rejects_mismatched_passwords() -> Result<()> {
         let directory = create_test_directory()?;
 
-        let manager = VaultManager::initialize(directory.path)?;
+        // Клонируем путь: TestDirectory владеет им до Drop и удаляет временную БД.
+        let manager = VaultManager::initialize(directory.path.clone())?;
 
         let request = CreateVaultRequestDto {
             master_password: SecretString::new("Correct horse battery staple".to_owned()),

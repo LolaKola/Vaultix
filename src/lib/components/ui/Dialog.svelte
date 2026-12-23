@@ -1,31 +1,33 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
 
+  type Props = {
+    open?: boolean;
+    title: string;
+    class?: string;
+    children: Snippet;
+    onclose?: () => void;
+  };
+
   let {
     open = $bindable(false),
     title,
     class: className = "",
     children,
     onclose
-  } = $props<{
-    open?: boolean;
-    title: string;
-    class?: string;
-    children: Snippet;
-    onclose?: () => void;
-  }>();
+  }: Props = $props();
 
-  function closeDialog() {
+  function closeDialog(): void {
     open = false;
     onclose?.();
   }
 
-  function handleBackdropClick(event: MouseEvent) {
+  function handleBackdropClick(event: MouseEvent): void {
     // Закрываем окно только при нажатии на фон, а не на его содержимое.
     if (event.target === event.currentTarget) closeDialog();
   }
 
-  function handleKeydown(event: KeyboardEvent) {
+  function handleKeydown(event: KeyboardEvent): void {
     if (event.key === "Escape") {
       event.preventDefault();
       closeDialog();
@@ -41,19 +43,9 @@
 
 <style>
   .ui-dialog {
-    position: fixed;
-    inset: 0;
-    display: grid;
-    place-items: center;
-    width: 100%;
-    height: 100%;
-    max-width: none;
-    max-height: none;
-    margin: 0;
-    padding: 20px;
-    overflow: auto;
-    color: inherit;
-    border: 0;
+    position: fixed; inset: 0; display: grid; place-items: center; width: 100%; height: 100%;
+    max-width: none; max-height: none; margin: 0; padding: 20px; overflow: auto;
+    color: inherit; border: 0;
   }
   .ui-dialog:focus { outline: none; }
   .ui-dialog::backdrop { background: transparent; }

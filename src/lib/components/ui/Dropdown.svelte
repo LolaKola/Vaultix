@@ -1,45 +1,50 @@
 <script lang="ts">
-  import { useId } from "svelte";
-
-  type DropdownOption = {
-    value: string;
-    label: string;
-  };
-
-  const menuId = useId();
-  const triggerId = useId();
-
-  let {
-    value = $bindable(""),
-    label,
-    options,
-    placeholder = "Выберите значение",
-    class: className = ""
-  } = $props<{
+  type DropdownOption = { value: string; label: string };
+  type Props = {
+    id?: string;
     value?: string;
     label: string;
     options: DropdownOption[];
     placeholder?: string;
     class?: string;
-  }>();
+  };
+
+  let {
+    id: providedId,
+    value = $bindable(""),
+    label,
+    options,
+    placeholder = "Выберите значение",
+    class: className = ""
+  }: Props = $props();
 
   let open = $state(false);
   let selected = $derived(options.find((option) => option.value === value));
+  const baseId = $derived(
+    providedId ?? `ui-dropdown-${label.toLowerCase().replaceAll(" ", "-")}`
+  );
+  const triggerId = $derived(`${baseId}-trigger`);
+  const menuId = $derived(`${baseId}-menu`);
 </script>
 
 <div class={`ui-dropdown-field ${className}`}>
   <label class="ui-dropdown-label" for={triggerId}>{label}</label>
-
   <div class="ui-dropdown">
     <button id={triggerId} type="button" class="ui-dropdown-trigger" aria-haspopup="menu" aria-expanded={open} aria-controls={menuId} onclick={() => open = !open}>
       <span>{selected?.label ?? placeholder}</span>
-      <svg viewBox="0 0 24 24" class:expanded={open}><path d="m7 10 5 5 5-5"/></svg>
+      <svg viewBox="0 0 24 24" class={open ? "expanded" : ""}><path d="m7 10 5 5 5-5"/></svg>
     </button>
 
     {#if open}
       <div class="ui-dropdown-menu" id={menuId} role="menu">
         {#each options as option (option.value)}
-          <button type="button" role="menuitemradio" aria-checked={value === option.value} class:chosen={value === option.value} onclick={() => { value = option.value; open = false; }}>
+          <button
+            type="button"
+            role="menuitemradio"
+            aria-checked={value === option.value}
+            class={value === option.value ? "chosen" : ""}
+            onclick={() => { value = option.value; open = false; }}
+          >
             <span>{option.label}</span>
             {#if value === option.value}
               <svg viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></svg>

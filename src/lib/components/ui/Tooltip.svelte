@@ -1,18 +1,16 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
 
-  let {
-    text,
-    children,
-    placement = "top"
-  } = $props<{
+  type Props = {
     text: string;
     children: Snippet;
     placement?: "top" | "bottom";
-  }>();
+  };
+
+  let { text, children, placement = "top" }: Props = $props();
 </script>
 
-<span class="ui-tooltip-host" class:bottom={placement === "bottom"}>
+<span class={`ui-tooltip-host ${placement === "bottom" ? "bottom" : ""}`}>
   {@render children()}
   <span class="ui-tooltip-content" role="tooltip">{text}</span>
 </span>

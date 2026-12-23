@@ -1,11 +1,17 @@
 <script lang="ts">
+  import type { ToastVariant } from "$lib/types/app";
+
+  type Props = {
+    message?: string;
+    variant?: ToastVariant;
+    onDismiss?: () => void;
+  };
+
   let {
     message = "",
-    variant = "success"
-  } = $props<{
-    message?: string;
-    variant?: "success" | "warning" | "error";
-  }>();
+    variant = "success",
+    onDismiss
+  }: Props = $props();
 </script>
 
 {#if message}
@@ -18,6 +24,11 @@
       <svg viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></svg>
     {/if}
     <span>{message}</span>
+    {#if onDismiss}
+      <button type="button" class="ui-toast-dismiss" aria-label="Закрыть уведомление" onclick={onDismiss}>
+        <svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg>
+      </button>
+    {/if}
   </div>
 {/if}
 
@@ -29,4 +40,7 @@
   .ui-toast.warning svg { color: var(--vx-warning); }
   .ui-toast.error { color: #ffdce0; background: #321f26; }
   .ui-toast.error svg { color: var(--vx-danger); }
+  .ui-toast-dismiss { display: grid; place-items: center; width: 22px; height: 22px; margin-left: 4px; padding: 0; color: currentColor; background: transparent; border-radius: 5px; cursor: pointer; }
+  .ui-toast-dismiss:hover { background: rgba(255,255,255,.08); }
+  .ui-toast-dismiss svg { width: 13px; height: 13px; }
 </style>

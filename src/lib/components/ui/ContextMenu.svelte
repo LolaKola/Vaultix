@@ -6,19 +6,21 @@
     danger?: boolean;
   };
 
+  type Props = {
+    title?: string;
+    items: ContextMenuItem[];
+    onselect: (id: string) => void;
+  };
+
   let {
     title = "Дополнительные действия",
     items,
     onselect
-  } = $props<{
-    title?: string;
-    items: ContextMenuItem[];
-    onselect: (id: string) => void;
-  }>();
+  }: Props = $props();
 
   let open = $state(false);
 
-  function selectItem(id: string) {
+  function selectItem(id: string): void {
     open = false;
     onselect(id);
   }
@@ -32,7 +34,7 @@
   {#if open}
     <div class="ui-context-menu-list" role="menu">
       {#each items as item (item.id)}
-        <button type="button" role="menuitem" class:danger={item.danger} disabled={item.disabled ?? false} onclick={() => selectItem(item.id)}>
+        <button type="button" role="menuitem" class={item.danger ? "danger" : ""} disabled={item.disabled ?? false} onclick={() => selectItem(item.id)}>
           {item.label}
         </button>
       {/each}

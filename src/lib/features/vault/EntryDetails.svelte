@@ -2,19 +2,21 @@
   import type { VaultEntryViewModel } from "$lib/types/vault";
   import ContextMenu from "$lib/components/ui/ContextMenu.svelte";
 
+  type Props = {
+    entry: VaultEntryViewModel | undefined;
+    onFavorite: (entryId: number) => void;
+    onCopyUsername: () => void;
+    onEdit: () => void;
+    onAction: (action: string) => void;
+  };
+
   let {
     entry,
     onFavorite,
     onCopyUsername,
     onEdit,
     onAction
-  } = $props<{
-    entry: VaultEntryViewModel | undefined;
-    onFavorite: (entryId: number) => void;
-    onCopyUsername: () => void;
-    onEdit: () => void;
-    onAction: (action: string) => void;
-  }>();
+  }: Props = $props();
 
   const menuItems = [
     { id: "copy", label: "Копировать имя пользователя" },
@@ -30,26 +32,18 @@
         <span class="section-overline">ПРЕДПРОСМОТР</span>
         <h2>Детали записи</h2>
       </div>
-
-      <ContextMenu
-        items={menuItems}
-        onselect={onAction}
-        title="Дополнительные действия"
-      />
+      <ContextMenu items={menuItems} onselect={onAction} title="Дополнительные действия"/>
     </div>
 
     <div class="detail-identity">
-      <div class="detail-logo" style:--entry-color={entry.color}>
-        {entry.initials}
-      </div>
+      <div class="detail-logo" style:--entry-color={entry.color}>{entry.initials}</div>
       <h3>{entry.title}</h3>
       <span>{entry.category}</span>
-
       <button
-        class="detail-favorite"
-        class:favorite-active={entry.favorite}
+        class={`detail-favorite ${entry.favorite ? "favorite-active" : ""}`}
         title={entry.favorite ? "Убрать из избранного" : "Добавить в избранное"}
         aria-label={entry.favorite ? "Убрать из избранного" : "Добавить в избранное"}
+        aria-pressed={entry.favorite}
         onclick={() => onFavorite(entry.id)}
       >
         <svg viewBox="0 0 24 24"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9L12 3Z"/></svg>
@@ -61,7 +55,7 @@
     <div class="detail-field">
       <div class="field-heading">
         <span>Имя пользователя</span>
-        <button onclick={onCopyUsername}>Копировать</button>
+        <button type="button" onclick={onCopyUsername}>Копировать</button>
       </div>
       <div class="field-value">
         <span>{entry.username}</span>
@@ -96,13 +90,11 @@
       <strong>{entry.updated}</strong>
     </div>
 
-    <button class="detail-edit-button" onclick={onEdit}>
+    <button type="button" class="detail-edit-button" onclick={onEdit}>
       <svg viewBox="0 0 24 24"><path d="m15 5 4 4M4 20l4-.8L19 8a2.8 2.8 0 0 0-4-4L4 15l0 5Z"/></svg>
       Редактировать запись
     </button>
   {:else}
-    <div class="empty-state">
-      <strong>Выберите запись</strong>
-    </div>
+    <div class="empty-state"><strong>Выберите запись</strong></div>
   {/if}
 </aside>

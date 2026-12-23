@@ -4,6 +4,15 @@
   import IconButton from "$lib/components/ui/IconButton.svelte";
   import Tooltip from "$lib/components/ui/Tooltip.svelte";
 
+  type Props = {
+    entries: VaultEntryViewModel[];
+    selectedEntryId?: number;
+    searchQuery?: string;
+    favoritesOnly?: boolean;
+    onFavorite: (entryId: number) => void;
+    onFilter: () => void;
+  };
+
   let {
     entries,
     selectedEntryId = $bindable(0),
@@ -11,14 +20,7 @@
     favoritesOnly = false,
     onFavorite,
     onFilter
-  } = $props<{
-    entries: VaultEntryViewModel[];
-    selectedEntryId?: number;
-    searchQuery?: string;
-    favoritesOnly?: boolean;
-    onFavorite: (entryId: number) => void;
-    onFilter: () => void;
-  }>();
+  }: Props = $props();
 
   let filteredEntries = $derived.by(() => {
     const query = searchQuery.trim().toLowerCase();
@@ -35,8 +37,15 @@
     });
   });
 
-  function selectEntry(entryId: number) {
+  function selectEntry(entryId: number): void {
     selectedEntryId = entryId;
+  }
+
+  function categoryClass(category: string): string {
+    if (category === "Работа") return "work";
+    if (category === "Личные") return "personal";
+    if (category === "Игры") return "games";
+    return "social";
   }
 </script>
 
@@ -62,21 +71,28 @@
     </div>
 
     {#each filteredEntries as entry (entry.id)}
-      <div class="entry-row" class:selected={selectedEntryId === entry.id}>
+      <div class={`entry-row ${selectedEntryId === entry.id ? "selected" : ""}`}>
         <button type="button" class="entry-select" aria-pressed={selectedEntryId === entry.id} onclick={() => selectEntry(entry.id)}>
           <span class="entry-name">
             <span class="entry-logo" style:--entry-color={entry.color}>{entry.initials}</span>
             <span class="entry-text"><strong>{entry.title}</strong><small>{entry.username}</small></span>
           </span>
           <span class="entry-category">
-            <span class="category-dot" class:work={entry.category === "Работа"} class:personal={entry.category === "Личные"} class:games={entry.category === "Игры"}></span>
+            <span class={`category-dot ${categoryClass(entry.category)}`}></span>
             {entry.category}
           </span>
           <span class="entry-date">{entry.updated}</span>
         </button>
 
         <span class="entry-actions">
-          <button class="mini-action" class:favorite-active={entry.favorite} title={entry.favorite ? "Убрать из избранного" : "Добавить в избранное"} aria-label={entry.favorite ? "Убрать из избранного" : "Добавить в избранное"} onclick={() => onFavorite(entry.id)}>
+          <button
+            type="button"
+            class={`mini-action ${entry.favorite ? "favorite-active" : ""}`}
+            title={entry.favorite ? "Убрать из избранного" : "Добавить в избранное"}
+            aria-label={entry.favorite ? "Убрать из избранного" : "Добавить в избранное"}
+            aria-pressed={entry.favorite}
+            onclick={() => onFavorite(entry.id)}
+          >
             <svg viewBox="0 0 24 24"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9L12 3Z"/></svg>
           </button>
         </span>

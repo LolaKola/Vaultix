@@ -1,4 +1,18 @@
 <script lang="ts">
+  type PasswordAutocomplete = "current-password" | "new-password";
+
+  type Props = {
+    id: string;
+    name: string;
+    label: string;
+    placeholder?: string;
+    autocomplete?: PasswordAutocomplete;
+    required?: boolean;
+    minLength?: number;
+    class?: string;
+    hint?: string;
+  };
+
   let {
     id,
     name,
@@ -9,24 +23,13 @@
     minLength,
     class: className = "",
     hint = ""
-  } = $props<{
-    id: string;
-    name: string;
-    label: string;
-    placeholder?: string;
-    autocomplete?: string;
-    required?: boolean;
-    minLength?: number;
-    class?: string;
-    hint?: string;
-  }>();
+  }: Props = $props();
 
   let visible = $state(false);
 </script>
 
 <div class={`ui-password-field ${className}`}>
   <label class="auth-input-label" for={id}>{label}</label>
-
   <div class="auth-input-wrap">
     <input
       {id}
@@ -37,7 +40,6 @@
       {required}
       minlength={minLength}
     />
-
     <button
       type="button"
       class="auth-visibility"
@@ -59,7 +61,6 @@
       {/if}
     </button>
   </div>
-
   {#if hint}
     <small class="ui-password-hint">{hint}</small>
   {/if}

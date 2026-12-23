@@ -1,17 +1,19 @@
 <script lang="ts">
+  type Props = {
+    value?: string;
+    placeholder?: string;
+    ariaLabel?: string;
+    shortcut?: string;
+    class?: string;
+  };
+
   let {
     value = $bindable(""),
     placeholder = "Поиск...",
     ariaLabel = "Поиск",
     shortcut = "",
     class: className = ""
-  } = $props<{
-    value?: string;
-    placeholder?: string;
-    ariaLabel?: string;
-    shortcut?: string;
-    class?: string;
-  }>();
+  }: Props = $props();
 </script>
 
 <div class={`ui-search-input ${className}`}>
@@ -19,20 +21,12 @@
     <circle cx="11" cy="11" r="7"/>
     <path d="m16 16 4 4"/>
   </svg>
-
   <input bind:value {placeholder} aria-label={ariaLabel} type="search" />
-
   {#if shortcut}
     <kbd>{shortcut}</kbd>
   {/if}
-
   {#if value.length > 0}
-    <button
-      type="button"
-      class="ui-search-clear"
-      aria-label="Очистить поиск"
-      onclick={() => value = ""}
-    >
+    <button type="button" class="ui-search-clear" aria-label="Очистить поиск" onclick={() => value = ""}>
       <svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg>
     </button>
   {/if}

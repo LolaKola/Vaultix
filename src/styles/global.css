@@ -1602,3 +1602,9 @@ input {
 }
 
 .entry-actions .mini-action { width: 24px; height: 24px; }
+
+
+/* Отдельный цвет для категории социальных сервисов. */
+.category-dot.social {
+  background: #db8eaa;
+}

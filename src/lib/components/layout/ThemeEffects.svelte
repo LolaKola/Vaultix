@@ -5,6 +5,10 @@
   const particles = Array.from({ length: 32 }, (_, index) => index);
   let activeEffect = $derived(getActiveThemeEffect());
   let showParticles = $derived(themeEffectsState.enabled && activeEffect !== "none");
+  // Scanlines и зерно рисуются отдельным overlay-слоем и не зависят от переключателя текстур.
+  let needsEffectOverlay = $derived(
+    themeEffectsState.enabled && ["grid", "scanlines", "grain"].includes(activeEffect)
+  );
   let showLayer = $derived(themeEffectsState.enabled || themeEffectsState.texturesEnabled || themeEffectsState.interactiveEnabled);
   let layerClass = $derived([
     "theme-effects-layer",
@@ -66,7 +70,7 @@
 
 {#if showLayer}
   <div class={layerClass} aria-hidden="true">
-    {#if themeEffectsState.texturesEnabled}<span class="theme-visual-overlay"></span>{/if}
+    {#if themeEffectsState.texturesEnabled || needsEffectOverlay}<span class="theme-visual-overlay"></span>{/if}
     {#if themeEffectsState.enabled && activeEffect === "palms"}
       <svg class="theme-palm-silhouette" viewBox="0 0 1600 520" preserveAspectRatio="none" aria-hidden="true">
         <path d="M0 485 C220 435 310 465 475 440 C690 405 790 470 990 435 C1190 402 1370 455 1600 410 V520 H0Z"/>
@@ -118,9 +122,9 @@
   .effect-petals .theme-particle { color:#ffb5d0; }
   .effect-petals .theme-particle::before { content:"✿"; }
   .effect-butterflies .theme-particle { color:#f6b7e8; filter:drop-shadow(0 0 4px #e6a5ff); }
-  .effect-butterflies .theme-particle::before { content:"⚘"; font-size:calc(var(--particle-size) * 3); }
+  .effect-butterflies .theme-particle::before { content:"🦋"; font-size:calc(var(--particle-size) * 2.4); }
   .effect-leaves .theme-particle { color:#d99a55; }
-  .effect-leaves .theme-particle::before { content:"◆"; }
+  .effect-leaves .theme-particle::before { content:"🍃"; font-size:calc(var(--particle-size) * 2.2); }
   .effect-embers .theme-particle,.effect-lava .theme-particle { color:#ff9864; filter:drop-shadow(0 0 5px #ff4f29); }
   .effect-embers .theme-particle::before,.effect-lava .theme-particle::before { content:"•"; font-size:calc(var(--particle-size) * 3); }
   .effect-sparkles .theme-particle { color:#ffe6a1; }
@@ -189,6 +193,14 @@
   .theme-desert .theme-visual-overlay { background:linear-gradient(180deg,transparent 65%,rgba(225,174,104,.15)),radial-gradient(ellipse at 52% 92%,rgba(238,181,104,.2),transparent 52%); }
   .theme-arctic .theme-visual-overlay { background:radial-gradient(circle at 10% 12%,rgba(255,255,255,.55) 0 1px,transparent 3px),radial-gradient(circle at 88% 20%,rgba(149,215,255,.4) 0 1px,transparent 3px),linear-gradient(145deg,rgba(255,255,255,.15),transparent 55%); }
   .theme-volcanic .theme-visual-overlay { background:radial-gradient(ellipse at 50% 100%,rgba(255,81,25,.23),transparent 45%),linear-gradient(0deg,rgba(255,68,31,.08),transparent 52%); }
+  .theme-sakura .theme-visual-overlay { background:radial-gradient(ellipse at 50% 0%,rgba(255,174,211,.26),transparent 58%),radial-gradient(ellipse at 12% 100%,rgba(235,145,185,.14),transparent 45%); }
+  .theme-holographic .theme-visual-overlay { background:linear-gradient(118deg,transparent 15%,rgba(115,242,255,.13) 28%,rgba(196,140,255,.18) 42%,transparent 56%),repeating-linear-gradient(135deg,transparent 0 24px,rgba(155,226,255,.035) 25px 26px); background-size:220% 220%; animation:vaultix-gradient-shift 18s ease infinite; }
+  .theme-emerald-luxury .theme-visual-overlay { background:radial-gradient(ellipse at 85% 12%,rgba(216,184,111,.15),transparent 36%),linear-gradient(125deg,transparent 30%,rgba(103,214,165,.08) 52%,transparent 72%); }
+  .theme-nebula .theme-visual-overlay { background:radial-gradient(ellipse at 18% 28%,rgba(151,93,224,.22),transparent 44%),radial-gradient(ellipse at 82% 68%,rgba(235,91,177,.17),transparent 48%),radial-gradient(ellipse at 52% 42%,rgba(72,113,220,.12),transparent 55%); filter:blur(20px); }
+  .theme-midnight-tokyo .theme-visual-overlay { background:linear-gradient(180deg,transparent 48%,rgba(4,8,20,.48) 100%),repeating-linear-gradient(90deg,transparent 0 46px,rgba(255,94,174,.07) 47px 49px),radial-gradient(ellipse at 50% 0%,rgba(89,130,255,.16),transparent 58%); }
+  .theme-rose-gold .theme-visual-overlay { background:radial-gradient(ellipse at 20% 15%,rgba(255,255,255,.5),transparent 42%),linear-gradient(130deg,transparent 35%,rgba(189,128,111,.12) 58%,transparent 78%); }
+  .theme-coffee .theme-visual-overlay { background:radial-gradient(ellipse at 50% 0%,rgba(214,167,122,.16),transparent 58%),repeating-linear-gradient(135deg,transparent 0 16px,rgba(255,230,197,.025) 17px 18px); }
+  .theme-monochrome .theme-visual-overlay { background:repeating-linear-gradient(0deg,transparent 0 28px,rgba(255,255,255,.035) 29px 30px),linear-gradient(135deg,rgba(255,255,255,.06),transparent 48%); }
   .theme-minimalist .theme-visual-overlay,.theme-high-contrast .theme-visual-overlay { display:none; }
 
   .effect-grid .theme-particle::before { content:"+"; color:var(--vx-accent); font-size:12px; }
@@ -223,10 +235,11 @@
     animation:vaultix-aurora-drift 24s ease-in-out infinite alternate;
   }
   .effect-grid .theme-visual-overlay {
+    display:block;
     background:repeating-linear-gradient(0deg,transparent 0 36px,color-mix(in srgb,var(--vx-accent) 13%,transparent) 37px 38px),repeating-linear-gradient(90deg,transparent 0 36px,color-mix(in srgb,var(--vx-accent) 13%,transparent) 37px 38px);
   }
-  .effect-scanlines .theme-visual-overlay { background:repeating-linear-gradient(0deg,rgba(0,0,0,.16) 0 1px,transparent 1px 4px); opacity:.4; }
-  .effect-grain .theme-visual-overlay { background-image:repeating-radial-gradient(circle at 35% 45%,rgba(255,255,255,.08) 0 1px,transparent 1px 4px); opacity:.12; }
+  .effect-scanlines .theme-visual-overlay { display:block; background:repeating-linear-gradient(0deg,rgba(0,0,0,.16) 0 1px,transparent 1px 4px); opacity:.4; }
+  .effect-grain .theme-visual-overlay { display:block; background-image:repeating-radial-gradient(circle at 35% 45%,rgba(255,255,255,.08) 0 1px,transparent 1px 4px); opacity:.12; }
   .theme-underwater .theme-particle {
     top:var(--particle-y);
     width:calc(var(--particle-size) * 4);
@@ -245,7 +258,12 @@
   }
 
   @media(prefers-reduced-motion:reduce) {
-    .theme-effects-layer { display:none !important; }
-    .theme-visual-overlay,.theme-cursor-light { animation:none !important; }
+    /* Статичные текстуры остаются видимыми, а движение и частицы отключаются. */
+    .theme-effects-layer { opacity:.14 !important; }
+    .theme-particle,.theme-ripple { display:none !important; }
+    .theme-effects-layer::before,.theme-visual-overlay,.theme-cursor-light {
+      animation:none !important;
+      transition:none !important;
+    }
   }
 </style>

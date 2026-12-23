@@ -75,25 +75,27 @@ export const THEMES: readonly ThemeDefinition[] = [
   palette("glass-panel","Glass Panel","Стилевые","light","#dce8f4","#edf4fb","#477eb9","#1b2d42","#526b84",undefined,"glass"),
   palette("glass-morphism","Glass Morphism","Стилевые","dark","#17142d","#292143","#c4a2ff","#fbf7ff","#c4b8db","linear-gradient(135deg,#24264b,#49345b 55%,#17465a)","glass"),
   palette("psychedelic","Psychedelic","Стилевые","dark","#1b1030","#291840","#ff65c3","#fff1ff","#d7b6dc","linear-gradient(135deg,#3c1d69,#7a236a 48%,#174f66)","psychedelic"),
-  palette("gta6","GTA6 Style","Стилевые","dark","#171a2b","#22263b","#ff7eaa","#fff2f7","#cbb2c0","linear-gradient(135deg,#172a49,#493052 55%,#b44e64)"),
+  palette("holographic","Holographic","Стилевые","dark","#111b2b","#1c2a42","#83f3ff","#f1fdff","#b5d5e0","linear-gradient(125deg,#142c48 0%,#4c3970 42%,#236b72 72%,#142c48 100%)","glass"),
 
-  // Сезонные и праздничные темы — 6.
+  // Сезонные и праздничные темы — 7.
   palette("summer","Summer","Сезонные","light","#fff7df","#fffdf4","#ed9b2e","#332510","#78613b","linear-gradient(135deg,#fff2b8,#ffe0aa 55%,#d7f4e5)"),
   palette("winter","Winter","Сезонные","light","#eaf5ff","#f8fcff","#398bd5","#172c43","#58748d","linear-gradient(135deg,#e4f5ff,#d9e9ff 55%,#f8fcff)"),
   palette("halloween","Halloween","Сезонные","dark","#1b1110","#2a1915","#ff842d","#fff3e8","#c9a995","linear-gradient(135deg,#251218,#4a2015 58%,#21182c)"),
   palette("christmas","Christmas","Сезонные","dark","#10221d","#193229","#e85b62","#f3fff8","#b6d0c0","linear-gradient(135deg,#15372e,#54232b)"),
   palette("spring","Spring","Сезонные","light","#f2f7ed","#fbfff8","#76a96a","#233321","#62785d","linear-gradient(135deg,#e7f3dc,#f8e7ef 55%,#e1f0f7)"),
+  palette("sakura","Sakura","Сезонные","light","#fff0f6","#fff8fb","#d95f9b","#3a1c30","#91627c","linear-gradient(135deg,#ffe4ef 0%,#f8cce0 52%,#e5eaff 100%)"),
   palette("autumn","Autumn","Сезонные","dark","#241a13","#35271b","#d9944f","#fff4e7","#d0b99e","linear-gradient(135deg,#4a2c1d,#75462b 55%,#3a3322)"),
 
-  // Игровые темы — 6.
+  // Игровые темы — 7.
   palette("minecraft","Minecraft Style","Игровые","dark","#1a2117","#263020","#8fca52","#f4ffe9","#b5c69e", "linear-gradient(135deg,#253b24,#4e6334 55%,#4a3825)"),
   palette("terraria","Terraria Style","Игровые","dark","#10251f","#19372b","#58d28b","#edfff3","#a7d0b4","linear-gradient(135deg,#163b43,#27684b 55%,#344a36)"),
+  palette("gta6","GTA6 Style","Игровые","dark","#171a2b","#22263b","#ff7eaa","#fff2f7","#cbb2c0","linear-gradient(135deg,#172a49,#493052 55%,#b44e64)"),
   palette("cyberpunk-2077","Cyberpunk 2077","Игровые","dark","#160e20","#25152d","#f7e84a","#fffbe2","#d5cda0","linear-gradient(135deg,#21102c,#5b174d 50%,#163a50)","neon"),
   palette("retro-gaming","Retro Gaming (8-bit)","Игровые","dark","#171329","#241e3e","#f2d35c","#fff9df","#c8bedc",undefined,"morph"),
   palette("fantasy-rpg","Fantasy RPG","Игровые","dark","#1d1921","#2b2530","#d6ae78","#fff7e9","#c8b8a4","linear-gradient(135deg,#2e2630,#4d3b32 55%,#243c37)"),
   palette("sci-fi-future","Sci-Fi Future","Игровые","dark","#091827","#11263a","#46c9ff","#e9f9ff","#9ec5dc","linear-gradient(135deg,#0b2944,#123c57 55%,#22244c)","neon"),
 
-  // Дополнительные — 16: новые атмосферные темы и три классические палитры.
+  // Дополнительные — 22: атмосферные темы и классические палитры.
   palette("matrix","Matrix","Дополнительные","dark","#020b06","#07150c","#2bff78","#e4ffe9","#86bd98","linear-gradient(135deg,#020b06,#0b2613)","neon"),
   palette("vaporwave","Vaporwave","Дополнительные","dark","#1c1431","#2a1e46","#ff86d9","#fff0ff","#cbb0e0","linear-gradient(135deg,#30205d,#6a367d 55%,#286b83)"),
   palette("minimalist","Minimalist","Дополнительные","light","#f5f5f2","#ffffff","#555d68","#1e2329","#626a73"),
@@ -109,7 +111,13 @@ export const THEMES: readonly ThemeDefinition[] = [
   palette("desert","Desert","Дополнительные","dark","#352719","#4a3422","#e5b66b","#fff4df","#d5bd97","linear-gradient(145deg,#44301d 0%,#8b5c32 58%,#c58d50 100%)"),
   palette("arctic","Arctic","Дополнительные","light","#eaf6ff","#f7fcff","#5aa6d8","#172c43","#58748d","linear-gradient(145deg,#d6efff 0%,#eff8ff 56%,#dceaff 100%)"),
   palette("volcanic","Volcanic","Дополнительные","dark","#160907","#2c120d","#ff6b35","#fff0e8","#d9a18a","linear-gradient(145deg,#120706 0%,#4b160e 56%,#8a2c12 100%)"),
-  palette("galaxy","Galaxy","Дополнительные","dark","#090817","#17122b","#be8cff","#f8f1ff","#c3b2df","linear-gradient(145deg,#090817 0%,#21143e 54%,#3c1c54 100%)")
+  palette("galaxy","Galaxy","Дополнительные","dark","#090817","#17122b","#be8cff","#f8f1ff","#c3b2df","linear-gradient(145deg,#090817 0%,#21143e 54%,#3c1c54 100%)"),
+  palette("emerald-luxury","Emerald Luxury","Дополнительные","dark","#071d19","#102c25","#69d6a5","#effff7","#a8d1bd","linear-gradient(135deg,#09251e 0%,#174b3a 54%,#8c7041 100%)"),
+  palette("nebula","Nebula","Дополнительные","dark","#0d0a20","#1b1534","#c18cff","#faf2ff","#c9b8e4","linear-gradient(135deg,#0d0a20 0%,#39205b 48%,#762f68 100%)"),
+  palette("midnight-tokyo","Midnight Tokyo","Дополнительные","dark","#0b1222","#151f35","#ff5eae","#fff1fa","#b9c5df","linear-gradient(135deg,#101a35 0%,#35204c 52%,#8c315e 100%)"),
+  palette("rose-gold","Rose Gold","Дополнительные","light","#f7edf0","#fff8f8","#bd806f","#35252a","#82666b","linear-gradient(135deg,#f6e5e5 0%,#e8c5bd 54%,#f8e8d9 100%)"),
+  palette("coffee","Coffee","Дополнительные","dark","#211812","#30231b","#d6a77a","#fff5e9","#cdb39d","linear-gradient(135deg,#241811 0%,#513525 55%,#7b573d 100%)"),
+  palette("monochrome","Monochrome","Дополнительные","dark","#111315","#1c2024","#d4d8dc","#f5f6f7","#a9b0b7","linear-gradient(135deg,#111315 0%,#30363d 52%,#171a1e 100%)")
 ];
 
 export const DEFAULT_THEME_ID = "black";

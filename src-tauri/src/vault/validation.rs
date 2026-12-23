@@ -22,7 +22,12 @@ pub(super) fn validate_schema(connection: &Connection, expected_schema_version: 
         tables.insert(table_row?);
     }
 
-    for required_table in ["vault_metadata", "entries", "categories"] {
+    for required_table in [
+        "vault_metadata",
+        "entries",
+        "categories",
+        "security_settings",
+    ] {
         ensure!(
             tables.contains(required_table),
             "В SQLite отсутствует обязательная таблица: {required_table}"
@@ -49,6 +54,29 @@ pub(super) fn validate_schema(connection: &Connection, expected_schema_version: 
         ensure!(
             entry_columns.contains(required_column),
             "В таблице entries отсутствует обязательный столбец: {required_column}"
+        );
+    }
+
+    let mut security_columns_statement =
+        connection.prepare("PRAGMA table_info(security_settings)")?;
+    let security_column_rows =
+        security_columns_statement.query_map([], |row| row.get::<_, String>(1))?;
+    let mut security_columns = HashSet::new();
+
+    for column in security_column_rows {
+        security_columns.insert(column?);
+    }
+
+    for required_column in [
+        "singleton_id",
+        "auto_lock_minutes",
+        "lock_on_minimize",
+        "clipboard_clear_seconds",
+        "updated_at",
+    ] {
+        ensure!(
+            security_columns.contains(required_column),
+            "В таблице security_settings отсутствует столбец: {required_column}"
         );
     }
 

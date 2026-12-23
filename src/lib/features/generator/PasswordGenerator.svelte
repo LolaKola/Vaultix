@@ -1,6 +1,8 @@
 <script lang="ts">
   import { generatePassword as generatePasswordCommand } from "$lib/services/commands";
   import type { GeneratePasswordRequestDto } from "$lib/types/ipc";
+  import { copySecretToClipboard } from "$lib/services/clipboard.service";
+  import { settingsState } from "$lib/stores/settings.svelte";
 
   let length = $state(24);
   let uppercase = $state(true);
@@ -60,12 +62,14 @@
     copyMessage = "";
 
     try {
-      if (!navigator.clipboard?.writeText) {
-        throw new Error("Буфер обмена недоступен в текущем окружении.");
-      }
+      const result = await copySecretToClipboard(
+        generatedPassword,
+        settingsState.clipboardClearSeconds
+      );
 
-      await navigator.clipboard.writeText(generatedPassword);
-      copyMessage = "Пароль скопирован.";
+      copyMessage = result.ownershipGuarded
+        ? `Пароль скопирован. Автоочистка через ${result.clearAfterSeconds} с.`
+        : `Пароль скопирован. Проверка текущего текста через ${result.clearAfterSeconds} с.`;
     } catch (error: unknown) {
       copyMessage =
         error instanceof Error

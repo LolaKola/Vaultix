@@ -3,5 +3,6 @@ export const settingsState = $state({
   theme: "dark" as "dark",
   language: "ru" as "ru",
   autoLockMinutes: 5,
-  lockOnMinimize: true
+  lockOnMinimize: true,
+  clipboardClearSeconds: 30
 });

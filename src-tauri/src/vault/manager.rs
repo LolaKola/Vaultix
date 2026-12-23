@@ -1,7 +1,8 @@
 use std::{
     path::PathBuf,
     sync::{Arc, Mutex, MutexGuard, RwLock, RwLockReadGuard, RwLockWriteGuard},
-    time::{SystemTime, UNIX_EPOCH},
+    thread,
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use anyhow::{Context, Result, ensure};
@@ -10,8 +11,9 @@ use zeroize::Zeroizing;
 use crate::{
     core::dto::{
         CreateCredentialRequestDto, CreateVaultRequestDto, CredentialIdRequestDto,
-        CredentialPayloadDto, CredentialRecordDto, SearchCredentialsRequestDto,
-        UnlockVaultRequestDto, UpdateCredentialRequestDto, VaultRuntimeStatusDto,
+        CredentialPayloadDto, CredentialRecordDto, SaveSecuritySettingsRequestDto,
+        SearchCredentialsRequestDto, SecuritySettingsDto, UnlockVaultRequestDto,
+        UpdateCredentialRequestDto, VaultRuntimeStatusDto,
     },
     security::{
         crypto,
@@ -21,7 +23,7 @@ use crate::{
 };
 
 use super::{
-    models::{EncryptedCredential, VaultMetadata, VaultStorageState},
+    models::{EncryptedCredential, SecuritySettings, VaultMetadata, VaultStorageState},
     repository::VaultRepository,
 };
 
@@ -42,11 +44,15 @@ const KDF_PARAMETERS: &[u8] = b"argon2id-v19;m=47104;t=1;p=1;out=32";
 /// Ключ сессии хранится только в памяти процесса.
 struct VaultSession {
     master_key: Option<Zeroizing<[u8; DERIVED_KEY_LENGTH]>>,
+    last_activity: Option<Instant>,
 }
 
 impl Default for VaultSession {
     fn default() -> Self {
-        Self { master_key: None }
+        Self {
+            master_key: None,
+            last_activity: None,
+        }
     }
 }
 
@@ -58,17 +64,21 @@ pub struct VaultManager {
     session: Arc<Mutex<VaultSession>>,
     // Read-lock удерживается на весь CRUD-вызов; write-lock блокирует новые операции и ждёт старые.
     operation_gate: Arc<RwLock<()>>,
+    // Настройки безопасности хранятся в SQLite и кешируются в безопасном Backend.
+    security_settings: Arc<Mutex<SecuritySettings>>,
 }
 
 impl VaultManager {
     /// Инициализируем SQLite и создаём заблокированную сессию.
     pub fn initialize(app_data_dir: PathBuf) -> Result<Self> {
         let repository = VaultRepository::initialize(app_data_dir)?;
+        let security_settings = repository.read_security_settings()?;
 
         Ok(Self {
             repository,
             session: Arc::new(Mutex::new(VaultSession::default())),
             operation_gate: Arc::new(RwLock::new(())),
+            security_settings: Arc::new(Mutex::new(security_settings)),
         })
     }
 
@@ -163,7 +173,11 @@ impl VaultManager {
 
         // Переносим Master Key в сессию.
         // derived_key и входные SecretString будут очищены при Drop.
-        self.lock_session()?.master_key = Some(master_key);
+        {
+            let mut session = self.lock_session()?;
+            session.master_key = Some(master_key);
+            session.last_activity = Some(Instant::now());
+        }
 
         self.read_runtime_status()
     }
@@ -222,7 +236,11 @@ impl VaultManager {
         );
 
         // Только после успешной проверки открываем сессию.
-        self.lock_session()?.master_key = Some(master_key);
+        {
+            let mut session = self.lock_session()?;
+            session.master_key = Some(master_key);
+            session.last_activity = Some(Instant::now());
+        }
 
         self.read_runtime_status()
     }
@@ -230,20 +248,171 @@ impl VaultManager {
     /// Закрываем текущую сессию и уничтожаем Master Key в памяти.
     pub fn lock_vault(&self) -> Result<VaultRuntimeStatusDto> {
         let _transition = self.lock_session_transition()?;
-        self.lock_session()?.master_key = None;
+        {
+            let mut session = self.lock_session()?;
+            session.master_key = None;
+            session.last_activity = None;
+        }
 
         self.read_runtime_status()
     }
 
-    /// Возвращаем копию Master Key в Zeroizing, не удерживая Mutex во время SQLite I/O.
+    /// Возвращаем Master Key только если срок сессии ещё не истёк.
     fn active_master_key(&self) -> Result<Zeroizing<[u8; DERIVED_KEY_LENGTH]>> {
-        let session = self.lock_session()?;
+        let settings = self.current_security_settings()?;
+        let idle_limit = Duration::from_secs(u64::from(settings.auto_lock_minutes) * 60);
+        let mut session = self.lock_session()?;
+
+        let is_expired = session.master_key.is_some()
+            && session
+                .last_activity
+                .map_or(true, |last_activity| last_activity.elapsed() >= idle_limit);
+
+        if is_expired {
+            session.master_key = None;
+            session.last_activity = None;
+            anyhow::bail!("Сессия Vaultix истекла из-за бездействия");
+        }
+
         let master_key = session
             .master_key
             .as_ref()
             .context("Хранилище заблокировано")?;
+        let master_key_copy = **master_key;
 
-        Ok(Zeroizing::new(**master_key))
+        // Любая успешная операция с секретами обновляет серверное время активности.
+        session.last_activity = Some(Instant::now());
+
+        Ok(Zeroizing::new(master_key_copy))
+    }
+
+    /// Читаем настройки под короткой блокировкой, копируя только публичные параметры.
+    fn current_security_settings(&self) -> Result<SecuritySettings> {
+        self.security_settings
+            .lock()
+            .map(|settings| *settings)
+            .map_err(|_| anyhow::anyhow!("Состояние настроек безопасности повреждено"))
+    }
+
+    /// Возвращаем публичную модель настроек для UI.
+    pub fn get_security_settings(&self) -> Result<SecuritySettingsDto> {
+        let settings = self.current_security_settings()?;
+        Ok(SecuritySettingsDto {
+            auto_lock_minutes: settings.auto_lock_minutes,
+            lock_on_minimize: settings.lock_on_minimize,
+            clipboard_clear_seconds: settings.clipboard_clear_seconds,
+        })
+    }
+
+    /// Сохраняем настройки блокировки и очистки буфера в SQLite.
+    pub fn save_security_settings(
+        &self,
+        request: SaveSecuritySettingsRequestDto,
+    ) -> Result<SecuritySettingsDto> {
+        let _transition = self.lock_session_transition()?;
+
+        let settings = SecuritySettings {
+            auto_lock_minutes: request.auto_lock_minutes,
+            lock_on_minimize: request.lock_on_minimize,
+            clipboard_clear_seconds: request.clipboard_clear_seconds,
+        };
+
+        anyhow::ensure!(
+            (1..=120).contains(&settings.auto_lock_minutes),
+            "Автоблокировка должна быть от 1 до 120 минут"
+        );
+        anyhow::ensure!(
+            (5..=600).contains(&settings.clipboard_clear_seconds),
+            "Очистка буфера должна быть от 5 до 600 секунд"
+        );
+
+        self.repository.save_security_settings(&settings)?;
+
+        let mut current = self
+            .security_settings
+            .lock()
+            .map_err(|_| anyhow::anyhow!("Состояние настроек безопасности повреждено"))?;
+        *current = settings;
+
+        Ok(SecuritySettingsDto {
+            auto_lock_minutes: settings.auto_lock_minutes,
+            lock_on_minimize: settings.lock_on_minimize,
+            clipboard_clear_seconds: settings.clipboard_clear_seconds,
+        })
+    }
+
+    /// Регистрируем реальную активность UI, не позволяя ей воскресить уже истёкшую сессию.
+    pub fn register_user_activity(&self) -> Result<VaultRuntimeStatusDto> {
+        let _operation = self.lock_operation()?;
+        let settings = self.current_security_settings()?;
+        let idle_limit = Duration::from_secs(u64::from(settings.auto_lock_minutes) * 60);
+        let mut session = self.lock_session()?;
+
+        if session.master_key.is_some()
+            && session
+                .last_activity
+                .map_or(true, |last_activity| last_activity.elapsed() >= idle_limit)
+        {
+            session.master_key = None;
+            session.last_activity = None;
+        } else if session.master_key.is_some() {
+            session.last_activity = Some(Instant::now());
+        }
+
+        drop(session);
+        self.read_runtime_status()
+    }
+
+    /// Фоновая проверка работает независимо от JS-таймеров WebView.
+    /// Фоновая проверка независимо от WebView очищает clipboard при истечении сессии.
+    pub fn start_idle_monitor<F>(&self, on_locked: F) -> Result<()>
+    where
+        F: Fn() + Send + Sync + 'static,
+    {
+        let manager = self.clone();
+
+        thread::Builder::new()
+            .name("vaultix-idle-lock".to_owned())
+            .spawn(move || {
+                loop {
+                    thread::sleep(Duration::from_millis(500));
+
+                    match manager.lock_if_idle() {
+                        Ok(true) => on_locked(),
+                        Ok(false) => {}
+                        Err(_) => break,
+                    }
+                }
+            })
+            .context("Не удалось запустить монитор автоматической блокировки")?;
+
+        Ok(())
+    }
+
+    /// Возвращает true только когда Backend действительно заблокировал истёкшую сессию.
+    pub fn lock_if_idle(&self) -> Result<bool> {
+        let _transition = self.lock_session_transition()?;
+        let settings = self.current_security_settings()?;
+        let idle_limit = Duration::from_secs(u64::from(settings.auto_lock_minutes) * 60);
+        let mut session = self.lock_session()?;
+
+        let expired = session.master_key.is_some()
+            && session
+                .last_activity
+                .map_or(true, |last_activity| last_activity.elapsed() >= idle_limit);
+
+        if expired {
+            session.master_key = None;
+            session.last_activity = None;
+        }
+
+        Ok(expired)
+    }
+
+    /// Проверяем активную сессию перед любой операцией, которая выдаёт секрет из буфера.
+    pub fn ensure_unlocked(&self) -> Result<()> {
+        let _master_key = self.active_master_key()?;
+        Ok(())
     }
 
     /// Создаём запись с независимым DEK. В SQLite попадают только конверты и технические поля.
@@ -564,6 +733,7 @@ mod tests {
     use std::{
         path::PathBuf,
         sync::atomic::{AtomicU64, Ordering},
+        time::{Duration, Instant},
     };
 
     use anyhow::Result;
@@ -571,8 +741,8 @@ mod tests {
     use crate::{
         core::dto::{
             CreateCredentialRequestDto, CreateVaultRequestDto, CredentialIdRequestDto,
-            CredentialPayloadDto, SearchCredentialsRequestDto, UnlockVaultRequestDto,
-            UpdateCredentialRequestDto,
+            CredentialPayloadDto, SaveSecuritySettingsRequestDto, SearchCredentialsRequestDto,
+            UnlockVaultRequestDto, UpdateCredentialRequestDto,
         },
         security::secure_memory::SecretString,
     };
@@ -610,6 +780,102 @@ mod tests {
             master_password: SecretString::new(password.clone()),
             confirm_master_password: SecretString::new(password),
         }
+    }
+
+    #[test]
+    fn security_settings_are_persisted_and_validated() -> Result<()> {
+        let directory = create_test_directory()?;
+        let manager = VaultManager::initialize(directory.path.clone())?;
+
+        let saved = manager.save_security_settings(SaveSecuritySettingsRequestDto {
+            auto_lock_minutes: 10,
+            lock_on_minimize: false,
+            clipboard_clear_seconds: 60,
+        })?;
+
+        assert_eq!(saved.auto_lock_minutes, 10);
+        assert!(!saved.lock_on_minimize);
+        assert_eq!(saved.clipboard_clear_seconds, 60);
+
+        let reopened = VaultManager::initialize(directory.path.clone())?;
+        let loaded = reopened.get_security_settings()?;
+        assert_eq!(loaded.auto_lock_minutes, 10);
+        assert!(!loaded.lock_on_minimize);
+        assert_eq!(loaded.clipboard_clear_seconds, 60);
+
+        assert!(
+            reopened
+                .save_security_settings(SaveSecuritySettingsRequestDto {
+                    auto_lock_minutes: 0,
+                    lock_on_minimize: true,
+                    clipboard_clear_seconds: 30,
+                })
+                .is_err()
+        );
+
+        Ok(())
+    }
+
+    #[test]
+    fn auto_lock_clears_master_key_after_configured_idle_period() -> Result<()> {
+        let directory = create_test_directory()?;
+        let manager = VaultManager::initialize(directory.path.clone())?;
+        manager.save_security_settings(SaveSecuritySettingsRequestDto {
+            auto_lock_minutes: 1,
+            lock_on_minimize: true,
+            clipboard_clear_seconds: 30,
+        })?;
+        manager.create_vault(create_request())?;
+
+        {
+            let mut session = manager.lock_session()?;
+            session.last_activity = Some(Instant::now() - Duration::from_secs(61));
+        }
+
+        assert!(manager.lock_if_idle()?);
+        assert!(!manager.read_runtime_status()?.unlocked);
+        assert!(!manager.lock_if_idle()?);
+
+        Ok(())
+    }
+
+    #[test]
+    fn activity_does_not_revive_an_expired_session() -> Result<()> {
+        let directory = create_test_directory()?;
+        let manager = VaultManager::initialize(directory.path.clone())?;
+        manager.save_security_settings(SaveSecuritySettingsRequestDto {
+            auto_lock_minutes: 1,
+            lock_on_minimize: true,
+            clipboard_clear_seconds: 30,
+        })?;
+        manager.create_vault(create_request())?;
+
+        {
+            let mut session = manager.lock_session()?;
+            session.last_activity = Some(Instant::now() - Duration::from_secs(61));
+        }
+
+        let status = manager.register_user_activity()?;
+        assert!(!status.unlocked);
+
+        Ok(())
+    }
+
+    #[test]
+    fn missing_activity_timestamp_fails_closed() -> Result<()> {
+        let directory = create_test_directory()?;
+        let manager = VaultManager::initialize(directory.path.clone())?;
+        manager.create_vault(create_request())?;
+
+        {
+            let mut session = manager.lock_session()?;
+            session.last_activity = None;
+        }
+
+        assert!(manager.lock_if_idle()?);
+        assert!(!manager.read_runtime_status()?.unlocked);
+
+        Ok(())
     }
 
     fn sample_credential(title: &str, password: &str) -> CredentialPayloadDto {

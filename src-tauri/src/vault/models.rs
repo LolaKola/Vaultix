@@ -30,3 +30,21 @@ pub(super) struct EncryptedCredential {
     pub(super) created_at: i64,
     pub(super) updated_at: i64,
 }
+
+/// Настройки авто-блокировки и очистки буфера. В SQLite не содержится секретов.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct SecuritySettings {
+    pub(super) auto_lock_minutes: u16,
+    pub(super) lock_on_minimize: bool,
+    pub(super) clipboard_clear_seconds: u16,
+}
+
+impl Default for SecuritySettings {
+    fn default() -> Self {
+        Self {
+            auto_lock_minutes: 5,
+            lock_on_minimize: true,
+            clipboard_clear_seconds: 30,
+        }
+    }
+}

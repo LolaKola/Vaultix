@@ -1,6 +1,7 @@
 
 <script lang="ts">
   import { onMount } from "svelte";
+  import { getCurrentWindow } from "@tauri-apps/api/window";
   import VaultAccess from "$lib/features/auth/VaultAccess.svelte";
   import Button from "$lib/components/ui/Button.svelte";
   import IconButton from "$lib/components/ui/IconButton.svelte";
@@ -25,15 +26,25 @@
   import {
     getAppInfo,
     getVaultStatus,
-    lockVault
+    lockVault,
+    getSecuritySettings,
+    saveSecuritySettings,
+    recordUserActivity,
+    enforceIdleLock
   } from "$lib/services/commands";
+  import { copySecretToClipboard, clearSecretClipboardNow } from "$lib/services/clipboard.service";
   import {
     loadVaultEntries,
     createVaultEntry,
     updateVaultEntry,
     removeVaultEntry
   } from "$lib/services/vault.service";
-  import type { CredentialPayloadDto, CredentialRecordType, VaultRuntimeStatusDto } from "$lib/types/ipc";
+  import type {
+    CredentialPayloadDto,
+    CredentialRecordType,
+    SecuritySettingsDto,
+    VaultRuntimeStatusDto
+  } from "$lib/types/ipc";
   import type { VaultEntryViewModel } from "$lib/types/vault";
   import { settingsState } from "$lib/stores/settings.svelte";
 
@@ -47,6 +58,12 @@
   let newRecordType = $state<string>("login");
   let editingEntryId = $state<string | null>(null);
   let isSavingEntry = $state(false);
+  let isSavingSecuritySettings = $state(false);
+  let autoLockMinutesOption = $state("5");
+  let clipboardClearSecondsOption = $state("30");
+  let idleTimer: number | undefined;
+  let lastActivitySentAt = 0;
+  let resetIdleTimer: () => void = () => {};
 
   const categoryOptions = [
     { value: "Работа", label: "Работа" },
@@ -81,16 +98,124 @@
     setVaultEntries(entries);
   }
 
-  // При запуске UI синхронизируем список только с реально разблокированным Vault.
+  // При запуске загружаем состояние Vault и настройки реальной безопасности.
   onMount(() => {
-    void Promise.all([getAppInfo(), getVaultStatus()])
-      .then(async ([appInfo, vaultStatus]) => {
+    let disposed = false;
+    let unlistenFocus: (() => void) | undefined;
+
+    const scheduleIdleLock = (): void => {
+      if (idleTimer !== undefined) {
+        window.clearTimeout(idleTimer);
+        idleTimer = undefined;
+      }
+
+      if (!appState.backend.vaultStatus?.unlocked || appState.showVaultAccess) return;
+
+      idleTimer = window.setTimeout(() => {
+        void enforceIdleLock()
+          .then(async (status) => {
+            if (disposed) return;
+            appState.backend.vaultStatus = status;
+
+            if (!status.unlocked) {
+              await finishVaultLock(status);
+            } else {
+              scheduleIdleLock();
+            }
+          })
+          .catch((error: unknown) => {
+            notify(error instanceof Error ? error.message : "Не удалось проверить авто-блокировку", "error");
+          });
+      }, settingsState.autoLockMinutes * 60_000);
+    };
+
+    resetIdleTimer = scheduleIdleLock;
+
+    const onActivity = (): void => {
+      if (!appState.backend.vaultStatus?.unlocked || appState.showVaultAccess) return;
+
+      scheduleIdleLock();
+
+      // Не загружаем Backend частыми событиями мыши: одного heartbeat раз в 2 секунды достаточно.
+      const now = Date.now();
+      if (now - lastActivitySentAt < 2_000) return;
+      lastActivitySentAt = now;
+
+      void recordUserActivity()
+        .then(async (status) => {
+          if (disposed) return;
+          appState.backend.vaultStatus = status;
+
+          if (!status.unlocked) {
+            await finishVaultLock(status);
+          }
+        })
+        .catch((error: unknown) => {
+          notify(error instanceof Error ? error.message : "Не удалось обновить активность Vault", "error");
+        });
+    };
+
+    const activityEvents: Array<keyof WindowEventMap> = [
+      "pointerdown",
+      "pointermove",
+      "keydown",
+      "wheel",
+      "touchstart"
+    ];
+
+    for (const eventName of activityEvents) {
+      window.addEventListener(eventName, onActivity, { passive: true });
+    }
+
+    // Потеря фокуса сама по себе не блокирует Vault: сначала проверяем состояние minimized.
+    void getCurrentWindow()
+      .onFocusChanged(({ payload: focused }) => {
+        if (focused) {
+          onActivity();
+          return;
+        }
+
+        window.setTimeout(() => {
+          void getCurrentWindow()
+            .isMinimized()
+            .then((minimized) => {
+              if (
+                !disposed &&
+                minimized &&
+                settingsState.lockOnMinimize &&
+                appState.backend.vaultStatus?.unlocked
+              ) {
+                void lockVaultAndShowAccess();
+              }
+            })
+            .catch(() => {
+              // Недоступность window state не должна блокировать работу приложения.
+            });
+        }, 120);
+      })
+      .then((unlisten) => {
+        if (disposed) {
+          unlisten();
+        } else {
+          unlistenFocus = unlisten;
+        }
+      })
+      .catch((error: unknown) => {
+        notify(error instanceof Error ? error.message : "Не удалось подключить контроль окна", "warning");
+      });
+
+    void Promise.all([getAppInfo(), getVaultStatus(), getSecuritySettings()])
+      .then(async ([appInfo, vaultStatus, securitySettings]) => {
+        if (disposed) return;
+
         appState.backend.appInfo = appInfo;
         appState.backend.vaultStatus = vaultStatus;
         appState.backend.error = null;
+        applySecuritySettingsToUi(securitySettings);
 
         if (vaultStatus.unlocked) {
           await refreshEntries();
+          scheduleIdleLock();
         } else {
           setVaultEntries([]);
         }
@@ -100,6 +225,18 @@
           error instanceof Error ? error.message : "Не удалось связаться с Rust Backend";
         notify(appState.backend.error, "error");
       });
+
+    return () => {
+      disposed = true;
+      if (idleTimer !== undefined) window.clearTimeout(idleTimer);
+      idleTimer = undefined;
+      resetIdleTimer = () => {};
+      unlistenFocus?.();
+
+      for (const eventName of activityEvents) {
+        window.removeEventListener(eventName, onActivity);
+      }
+    };
   });
 
   function selectSection(section: AppSection, search = ""): void {
@@ -107,7 +244,28 @@
     vaultState.searchQuery = search;
   }
 
-  // После авторизации загружаем расшифрованные записи из защищённого Backend.
+  function applySecuritySettingsToUi(settings: SecuritySettingsDto): void {
+    settingsState.autoLockMinutes = settings.autoLockMinutes;
+    settingsState.lockOnMinimize = settings.lockOnMinimize;
+    settingsState.clipboardClearSeconds = settings.clipboardClearSeconds;
+    autoLockMinutesOption = String(settings.autoLockMinutes);
+    clipboardClearSecondsOption = String(settings.clipboardClearSeconds);
+  }
+
+  // Общая очистка UI после любой причины блокировки.
+  async function finishVaultLock(status: VaultRuntimeStatusDto): Promise<void> {
+    await clearSecretClipboardNow();
+    appState.backend.vaultStatus = status;
+    setVaultEntries([]);
+    resetEntryForm();
+    appState.showVaultAccess = true;
+    appState.showCreateModal = false;
+    if (idleTimer !== undefined) window.clearTimeout(idleTimer);
+    idleTimer = undefined;
+    selectSection("overview");
+  }
+
+  // После авторизации загружаем записи и запускаем локальный UI deadline.
   async function handleVaultAuthenticated(status: VaultRuntimeStatusDto): Promise<void> {
     appState.backend.vaultStatus = status;
     appState.backend.error = null;
@@ -120,23 +278,44 @@
       notify(error instanceof Error ? error.message : "Не удалось загрузить записи", "error");
     }
     selectSection("overview");
+    resetIdleTimer();
     notify("Хранилище разблокировано");
   }
 
   async function lockVaultAndShowAccess(): Promise<void> {
     try {
+      // Clipboard проверяет sequence number и не стирает данные, скопированные пользователем позже.
+      await clearSecretClipboardNow();
       const status = await lockVault();
-      appState.backend.vaultStatus = status;
-      setVaultEntries([]);
-      resetEntryForm();
-      appState.showVaultAccess = true;
-      appState.showCreateModal = false;
-      selectSection("overview");
+      await finishVaultLock(status);
     } catch (error: unknown) {
       const message = error instanceof Error
         ? error.message
         : "Не удалось заблокировать хранилище.";
       notify(message, "error");
+    }
+  }
+
+  async function saveSecuritySettingsFromUi(): Promise<void> {
+    if (isSavingSecuritySettings) return;
+    isSavingSecuritySettings = true;
+
+    try {
+      const saved = await saveSecuritySettings({
+        autoLockMinutes: Number(autoLockMinutesOption),
+        lockOnMinimize: settingsState.lockOnMinimize,
+        clipboardClearSeconds: Number(clipboardClearSecondsOption)
+      });
+      applySecuritySettingsToUi(saved);
+      resetIdleTimer();
+      notify("Настройки безопасности сохранены");
+    } catch (error: unknown) {
+      notify(
+        error instanceof Error ? error.message : "Не удалось сохранить настройки безопасности",
+        "error"
+      );
+    } finally {
+      isSavingSecuritySettings = false;
     }
   }
 
@@ -259,8 +438,16 @@
     if (!selectedEntry || !selectedEntry.username) return;
 
     try {
-      await navigator.clipboard.writeText(selectedEntry.username);
-      notify("Имя пользователя скопировано");
+      const result = await copySecretToClipboard(
+        selectedEntry.username,
+        settingsState.clipboardClearSeconds
+      );
+      notify(
+        result.ownershipGuarded
+          ? `Имя пользователя скопировано. Автоочистка через ${result.clearAfterSeconds} с.`
+          : `Имя пользователя скопировано. Сработает проверка текущего текста через ${result.clearAfterSeconds} с.`,
+        result.ownershipGuarded ? "success" : "warning"
+      );
     } catch {
       notify("Не удалось получить доступ к буферу обмена", "error");
     }
@@ -270,8 +457,16 @@
     if (!selectedEntry || !selectedEntry.password) return;
 
     try {
-      await navigator.clipboard.writeText(selectedEntry.password);
-      notify("Пароль скопирован");
+      const result = await copySecretToClipboard(
+        selectedEntry.password,
+        settingsState.clipboardClearSeconds
+      );
+      notify(
+        result.ownershipGuarded
+          ? `Пароль скопирован. Автоочистка через ${result.clearAfterSeconds} с.`
+          : `Пароль скопирован. Сработает проверка текущего текста через ${result.clearAfterSeconds} с.`,
+        result.ownershipGuarded ? "success" : "warning"
+      );
     } catch {
       notify("Не удалось получить доступ к буферу обмена", "error");
     }
@@ -383,17 +578,74 @@
           <div>
             <div class="eyebrow"><span class="eyebrow-dot"></span> ЗАЩИТА</div>
             <h1>Безопасность</h1>
-            <p>Контроль состояния и защиты вашего хранилища.</p>
+            <p>Настройка времени сессии и очистки скопированных секретов.</p>
           </div>
         </div>
 
-        <section class="feature-card">
-          <div class="feature-icon green">
-            <svg viewBox="0 0 24 24"><path d="M12 3 20 6v5c0 5-3.4 8.5-8 10-4.6-1.5-8-5-8-10V6l8-3Z"/><path d="m9 12 2 2 4-4"/></svg>
+        <section class="security-settings-card">
+          <div class="security-settings-heading">
+            <div class="feature-icon green">
+              <svg viewBox="0 0 24 24"><path d="M12 3 20 6v5c0 5-3.4 8.5-8 10-4.6-1.5-8-5-8-10V6l8-3Z"/><path d="m9 12 2 2 4-4"/></svg>
+            </div>
+            <div>
+              <h2>Автоматическая блокировка</h2>
+              <p>Rust Backend независимо контролирует срок бездействия и очищает Master Key из памяти.</p>
+            </div>
           </div>
-          <h2>Центр безопасности</h2>
-          <p>Здесь появятся проверка надёжности паролей, мониторинг повторяющихся паролей, автоматическая блокировка и настройки защиты.</p>
-          <span class="feature-status">ЗАПЛАНИРОВАНО</span>
+
+          <div class="security-control-grid">
+            <Dropdown
+              id="security-auto-lock"
+              bind:value={autoLockMinutesOption}
+              label="Блокировать после бездействия"
+              options={[
+                { value: "1", label: "1 минута" },
+                { value: "5", label: "5 минут" },
+                { value: "10", label: "10 минут" },
+                { value: "15", label: "15 минут" },
+                { value: "30", label: "30 минут" },
+                { value: "60", label: "1 час" },
+                { value: "120", label: "2 часа" }
+              ]}
+            />
+
+            <Dropdown
+              id="security-clipboard-clear"
+              bind:value={clipboardClearSecondsOption}
+              label="Автоочистка буфера обмена"
+              options={[
+                { value: "5", label: "5 секунд" },
+                { value: "15", label: "15 секунд" },
+                { value: "30", label: "30 секунд" },
+                { value: "60", label: "1 минута" },
+                { value: "120", label: "2 минуты" },
+                { value: "300", label: "5 минут" },
+                { value: "600", label: "10 минут" }
+              ]}
+            />
+          </div>
+
+          <label class="security-toggle">
+            <input type="checkbox" bind:checked={settingsState.lockOnMinimize}/>
+            <span class="security-toggle-copy">
+              <strong>Блокировать при сворачивании окна</strong>
+              <span>При потере фокуса Vaultix проверит, действительно ли окно свёрнуто.</span>
+            </span>
+          </label>
+
+          <div class="security-settings-footer">
+            <div>
+              <strong>Системная защита буфера</strong>
+              <span>Windows очищает только если clipboard sequence number не изменился после копирования.</span>
+            </div>
+            <Button
+              class="primary-button"
+              disabled={isSavingSecuritySettings}
+              onclick={saveSecuritySettingsFromUi}
+            >
+              {isSavingSecuritySettings ? "Сохранение..." : "Сохранить настройки"}
+            </Button>
+          </div>
         </section>
       {:else if appState.activeSection === "settings"}
         <div class="page-heading">
@@ -424,7 +676,7 @@
               <strong>Безопасность</strong>
               <span>Параметры блокировки и защиты</span>
             </div>
-            <span class="settings-value">Скоро</span>
+            <button class="settings-link" type="button" onclick={() => selectSection("security")}>Настроить</button>
           </div>
 
           <div class="settings-group">
@@ -486,6 +738,35 @@
 <NotificationHost />
 
 <style>
+  .security-settings-card {
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
+    padding: 22px;
+    background: var(--vx-panel, #1a202a);
+    border: 1px solid var(--vx-border);
+    border-radius: 12px;
+  }
+  .security-settings-heading { display: flex; align-items: flex-start; gap: 14px; }
+  .security-settings-heading h2 { margin: 0 0 5px; color: var(--vx-text); font-size: 15px; }
+  .security-settings-heading p { margin: 0; color: var(--vx-text-muted); font-size: 11px; line-height: 1.6; }
+  .security-control-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+  .security-toggle { display: flex; align-items: flex-start; gap: 11px; padding: 14px; border: 1px solid var(--vx-border); border-radius: 9px; cursor: pointer; }
+  .security-toggle input { margin-top: 3px; accent-color: var(--vx-accent); }
+  .security-toggle-copy { display: flex; flex-direction: column; gap: 4px; }
+  .security-toggle-copy strong { color: var(--vx-text); font-size: 11px; }
+  .security-toggle-copy span { color: var(--vx-text-muted); font-size: 10px; line-height: 1.5; }
+  .security-settings-footer { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding-top: 16px; border-top: 1px solid var(--vx-border); }
+  .security-settings-footer > div { display: flex; flex-direction: column; gap: 4px; }
+  .security-settings-footer strong { color: var(--vx-text); font-size: 10px; }
+  .security-settings-footer span { color: var(--vx-text-muted); font-size: 9px; line-height: 1.5; }
+  .settings-link { padding: 6px 10px; color: var(--vx-accent); background: transparent; border: 1px solid var(--vx-border); border-radius: 7px; cursor: pointer; font: inherit; font-size: 10px; }
+  .settings-link:hover { background: rgba(87,152,255,.08); }
+  @media (max-width: 760px) {
+    .security-control-grid { grid-template-columns: 1fr; }
+    .security-settings-footer { align-items: flex-start; flex-direction: column; }
+  }
+
   .create-modal textarea {
     width: 100%;
     min-height: 92px;

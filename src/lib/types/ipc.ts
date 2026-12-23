@@ -12,6 +12,17 @@ export type VaultRuntimeStatusDto = {
   storageReady: boolean;
 };
 
+export type SecuritySettingsDto = {
+  autoLockMinutes: number;
+  lockOnMinimize: boolean;
+  clipboardClearSeconds: number;
+};
+
+export type ClipboardCopyResultDto = {
+  clearAfterSeconds: number;
+  ownershipGuarded: boolean;
+};
+
 export type CreateVaultRequestDto = {
   masterPassword: string;
   confirmMasterPassword: string;

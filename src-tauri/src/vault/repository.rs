@@ -4,14 +4,15 @@ use anyhow::{Context, Result, bail, ensure};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
 
 use super::{
-    models::{EncryptedCredential, VaultMetadata, VaultStorageState},
+    models::{EncryptedCredential, SecuritySettings, VaultMetadata, VaultStorageState},
     validation::validate_schema,
 };
 
-const CURRENT_SCHEMA_VERSION: i64 = 2;
+const CURRENT_SCHEMA_VERSION: i64 = 3;
 
 const INITIAL_MIGRATION: &str = include_str!("../../migrations/0001_initial.sql");
 const ENVELOPE_MIGRATION: &str = include_str!("../../migrations/0002_envelope_records.sql");
+const SESSION_SECURITY_MIGRATION: &str = include_str!("../../migrations/0003_session_security.sql");
 
 #[derive(Debug, Clone)]
 pub(super) struct VaultRepository {
@@ -160,6 +161,64 @@ impl VaultRepository {
         Ok(())
     }
 
+    /// Загружаем настройки безопасности из SQLite.
+    pub(super) fn read_security_settings(&self) -> Result<SecuritySettings> {
+        let connection = self.open_existing_connection()?;
+        validate_schema(&connection, CURRENT_SCHEMA_VERSION)?;
+
+        let settings = connection.query_row(
+            "
+            SELECT auto_lock_minutes, lock_on_minimize, clipboard_clear_seconds
+            FROM security_settings
+            WHERE singleton_id = 1
+            ",
+            [],
+            |row| {
+                Ok(SecuritySettings {
+                    auto_lock_minutes: row.get(0)?,
+                    lock_on_minimize: row.get::<_, i64>(1)? != 0,
+                    clipboard_clear_seconds: row.get(2)?,
+                })
+            },
+        )?;
+
+        validate_security_settings(&settings)?;
+        Ok(settings)
+    }
+
+    /// Сохраняем настройки одной транзакцией.
+    pub(super) fn save_security_settings(&self, settings: &SecuritySettings) -> Result<()> {
+        validate_security_settings(settings)?;
+
+        let mut connection = self.open_existing_connection()?;
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+
+        let changed = transaction.execute(
+            "
+            UPDATE security_settings
+            SET auto_lock_minutes = ?1,
+                lock_on_minimize = ?2,
+                clipboard_clear_seconds = ?3,
+                updated_at = CAST(strftime('%s', 'now') AS INTEGER)
+            WHERE singleton_id = 1
+            ",
+            params![
+                settings.auto_lock_minutes,
+                if settings.lock_on_minimize {
+                    1_i64
+                } else {
+                    0_i64
+                },
+                settings.clipboard_clear_seconds
+            ],
+        )?;
+
+        ensure!(changed == 1, "Настройки безопасности не найдены в SQLite");
+
+        transaction.commit()?;
+        Ok(())
+    }
+
     /// Добавляем новую запись одной транзакцией.
     pub(super) fn insert_entry(&self, entry: &EncryptedCredential) -> Result<()> {
         ensure!(
@@ -291,6 +350,19 @@ impl VaultRepository {
     }
 }
 
+/// Повторно проверяем ограничения до записи и после чтения настроек.
+fn validate_security_settings(settings: &SecuritySettings) -> Result<()> {
+    ensure!(
+        (1..=120).contains(&settings.auto_lock_minutes),
+        "Автоблокировка должна быть в диапазоне от 1 до 120 минут"
+    );
+    ensure!(
+        (5..=600).contains(&settings.clipboard_clear_seconds),
+        "Очистка буфера должна быть в диапазоне от 5 до 600 секунд"
+    );
+    Ok(())
+}
+
 /// Десериализуем только шифротекст и публичные технические поля записи.
 fn map_encrypted_credential(row: &rusqlite::Row<'_>) -> rusqlite::Result<EncryptedCredential> {
     Ok(EncryptedCredential {
@@ -346,6 +418,14 @@ fn apply_migrations(connection: &mut Connection) -> Result<()> {
     if version == 1 {
         let transaction = connection.transaction()?;
         transaction.execute_batch(ENVELOPE_MIGRATION)?;
+        transaction.pragma_update(None, "user_version", 2_i64)?;
+        transaction.commit()?;
+        version = 2;
+    }
+
+    if version == 2 {
+        let transaction = connection.transaction()?;
+        transaction.execute_batch(SESSION_SECURITY_MIGRATION)?;
         transaction.pragma_update(None, "user_version", CURRENT_SCHEMA_VERSION)?;
         transaction.commit()?;
         version = CURRENT_SCHEMA_VERSION;
@@ -361,7 +441,10 @@ fn apply_migrations(connection: &mut Connection) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{CURRENT_SCHEMA_VERSION, ENVELOPE_MIGRATION, INITIAL_MIGRATION, apply_migrations};
+    use super::{
+        CURRENT_SCHEMA_VERSION, ENVELOPE_MIGRATION, INITIAL_MIGRATION, SESSION_SECURITY_MIGRATION,
+        apply_migrations,
+    };
 
     use crate::vault::validation::validate_schema;
 
@@ -435,7 +518,7 @@ mod tests {
         validate_schema(&connection, CURRENT_SCHEMA_VERSION)?;
 
         let version: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-        assert_eq!(version, 2);
+        assert_eq!(version, CURRENT_SCHEMA_VERSION);
 
         let wrapped_dek_exists: i64 = connection.query_row(
             "
@@ -448,7 +531,32 @@ mod tests {
         )?;
         assert_eq!(wrapped_dek_exists, 1);
         assert!(ENVELOPE_MIGRATION.contains("wrapped_dek BLOB"));
+        assert!(SESSION_SECURITY_MIGRATION.contains("CREATE TABLE security_settings"));
 
+        Ok(())
+    }
+
+    #[test]
+    fn version_two_database_upgrades_to_security_settings_schema() -> Result<()> {
+        let mut connection = Connection::open_in_memory()?;
+        connection.execute_batch(INITIAL_MIGRATION)?;
+        connection.pragma_update(None, "user_version", 1_i64)?;
+        connection.execute_batch(ENVELOPE_MIGRATION)?;
+        connection.pragma_update(None, "user_version", 2_i64)?;
+
+        apply_migrations(&mut connection)?;
+        validate_schema(&connection, CURRENT_SCHEMA_VERSION)?;
+
+        let defaults: (i64, i64, i64) = connection.query_row(
+            "
+            SELECT auto_lock_minutes, lock_on_minimize, clipboard_clear_seconds
+            FROM security_settings WHERE singleton_id = 1
+            ",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )?;
+
+        assert_eq!(defaults, (5, 1, 30));
         Ok(())
     }
 

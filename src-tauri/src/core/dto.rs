@@ -97,6 +97,37 @@ pub struct SearchCredentialsRequestDto {
     pub query: String,
 }
 
+/// Настройки безопасности не содержат пользовательских секретов.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SecuritySettingsDto {
+    pub auto_lock_minutes: u16,
+    pub lock_on_minimize: bool,
+    pub clipboard_clear_seconds: u16,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveSecuritySettingsRequestDto {
+    pub auto_lock_minutes: u16,
+    pub lock_on_minimize: bool,
+    pub clipboard_clear_seconds: u16,
+}
+
+/// Строка буфера передаётся в Backend как секрет и не сериализуется обратно в UI.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CopySensitiveTextRequestDto {
+    pub text: crate::security::secure_memory::SecretString,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClipboardCopyResultDto {
+    pub clear_after_seconds: u16,
+    pub ownership_guarded: bool,
+}
+
 // Настройки генератора приходят из UI как обычные параметры, без секретов.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]

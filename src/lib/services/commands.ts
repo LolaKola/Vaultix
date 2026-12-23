@@ -2,12 +2,14 @@ import { invoke } from "@tauri-apps/api/core";
 
 import type {
   AppInfoDto,
+  ClipboardCopyResultDto,
   CreateVaultRequestDto,
   CredentialPayloadDto,
   CredentialRecordDto,
   GeneratedPasswordDto,
   GeneratePasswordRequestDto,
   SearchCredentialsRequestDto,
+  SecuritySettingsDto,
   UnlockVaultRequestDto,
   VaultRuntimeStatusDto
 } from "$lib/types/ipc";
@@ -25,6 +27,12 @@ type CommandResultMap = {
   get_credential: CredentialRecordDto;
   update_credential: CredentialRecordDto;
   delete_credential: void;
+  get_security_settings: SecuritySettingsDto;
+  save_security_settings: SecuritySettingsDto;
+  record_user_activity: VaultRuntimeStatusDto;
+  enforce_idle_lock: VaultRuntimeStatusDto;
+  copy_sensitive_text: ClipboardCopyResultDto;
+  clear_sensitive_clipboard: boolean;
 };
 
 export class IpcError extends Error {
@@ -149,4 +157,39 @@ export function updateCredential(
 /// Удаляем запись из локальной БД.
 export function deleteCredential(id: string): Promise<void> {
   return invokeCommand("delete_credential", { request: { id } });
+}
+
+
+/// Загружаем настройки автоблокировки и срока очистки clipboard.
+export function getSecuritySettings(): Promise<SecuritySettingsDto> {
+  return invokeCommand("get_security_settings");
+}
+
+/// Сохраняем параметры защиты в SQLite.
+export function saveSecuritySettings(
+  settings: SecuritySettingsDto
+): Promise<SecuritySettingsDto> {
+  return invokeCommand("save_security_settings", { request: settings });
+}
+
+/// Обновляем серверную отметку активности, если сессия ещё не истекла.
+export function recordUserActivity(): Promise<VaultRuntimeStatusDto> {
+  return invokeCommand("record_user_activity");
+}
+
+/// Запрашиваем у Rust Backend проверку idle deadline.
+export function enforceIdleLock(): Promise<VaultRuntimeStatusDto> {
+  return invokeCommand("enforce_idle_lock");
+}
+
+/// Копируем секрет через системный clipboard provider.
+export function copySensitiveText(
+  text: string
+): Promise<ClipboardCopyResultDto> {
+  return invokeCommand("copy_sensitive_text", { request: { text } });
+}
+
+/// Очищаем только clipboard lease, который всё ещё принадлежит Vaultix.
+export function clearSensitiveClipboard(): Promise<boolean> {
+  return invokeCommand("clear_sensitive_clipboard");
 }

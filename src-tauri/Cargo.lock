@@ -3649,6 +3649,7 @@ name = "vaultix"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "getrandom",
  "serde",
  "serde_json",
  "tauri",

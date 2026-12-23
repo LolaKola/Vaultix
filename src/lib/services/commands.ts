@@ -1,10 +1,16 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { AppInfoDto, VaultRuntimeStatusDto } from "$lib/types/ipc";
+import type {
+  AppInfoDto,
+  GeneratedPasswordDto,
+  GeneratePasswordRequestDto,
+  VaultRuntimeStatusDto
+} from "$lib/types/ipc";
 
 // Единый типизированный список команд. Новые команды добавляются сюда до вызова из UI.
 type CommandResultMap = {
   get_app_info: AppInfoDto;
   get_vault_status: VaultRuntimeStatusDto;
+  generate_password: GeneratedPasswordDto;
 };
 
 export class IpcError extends Error {
@@ -25,10 +31,11 @@ function getErrorMessage(error: unknown): string {
 
 // Типизированная граница между Svelte и командами Tauri.
 async function invokeCommand<K extends keyof CommandResultMap>(
-  command: K
+  command: K,
+  args?: Record<string, unknown>
 ): Promise<CommandResultMap[K]> {
   try {
-    return await invoke<CommandResultMap[K]>(command);
+    return await invoke<CommandResultMap[K]>(command, args);
   } catch (error: unknown) {
     throw new IpcError(command, getErrorMessage(error));
   }
@@ -40,4 +47,10 @@ export function getAppInfo(): Promise<AppInfoDto> {
 
 export function getVaultStatus(): Promise<VaultRuntimeStatusDto> {
   return invokeCommand("get_vault_status");
+}
+
+export function generatePassword(
+  request: GeneratePasswordRequestDto
+): Promise<GeneratedPasswordDto> {
+  return invokeCommand("generate_password", { request });
 }

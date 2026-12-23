@@ -1,5 +1,6 @@
 mod commands;
 mod core;
+mod services;
 mod vault;
 
 use tauri::Manager;
@@ -19,7 +20,8 @@ pub fn run() -> tauri::Result<()> {
         })
         .invoke_handler(tauri::generate_handler![
             commands::app::get_app_info,
-            commands::vault::get_vault_status
+            commands::vault::get_vault_status,
+            commands::generator::generate_password
         ])
         .run(tauri::generate_context!())
 }

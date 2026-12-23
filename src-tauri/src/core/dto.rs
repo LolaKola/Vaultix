@@ -1,4 +1,4 @@
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 // Публичная информация приложения. Секреты и пользовательские данные сюда не попадают.
 #[derive(Debug, Clone, Serialize)]
@@ -18,9 +18,30 @@ pub struct VaultRuntimeStatusDto {
     pub storage_ready: bool,
 }
 
+// Настройки генератора приходят из UI как обычные параметры, без секретов.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GeneratePasswordRequestDto {
+    pub length: usize,
+    pub uppercase: bool,
+    pub lowercase: bool,
+    pub numbers: bool,
+    pub symbols: bool,
+}
+
+// Результат генерации передаётся в UI только после успешного получения случайных байтов ОС.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GeneratedPasswordDto {
+    pub password: String,
+    pub length: usize,
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{AppInfoDto, VaultRuntimeStatusDto};
+    use super::{
+        AppInfoDto, GeneratePasswordRequestDto, GeneratedPasswordDto, VaultRuntimeStatusDto,
+    };
 
     #[test]
     fn app_info_uses_camel_case_contract() {
@@ -50,5 +71,38 @@ mod tests {
         assert_eq!(value["exists"], false);
         assert_eq!(value["unlocked"], false);
         assert_eq!(value["storageReady"], false);
+    }
+
+    #[test]
+    fn generator_request_deserializes_camel_case_fields() {
+        let value = serde_json::json!({
+            "length": 24,
+            "uppercase": true,
+            "lowercase": true,
+            "numbers": true,
+            "symbols": false
+        });
+
+        let request: GeneratePasswordRequestDto =
+            serde_json::from_value(value).expect("Generator request must deserialize");
+
+        assert_eq!(request.length, 24);
+        assert!(request.uppercase);
+        assert!(request.lowercase);
+        assert!(request.numbers);
+        assert!(!request.symbols);
+    }
+
+    #[test]
+    fn generated_password_serializes_expected_contract() {
+        let dto = GeneratedPasswordDto {
+            password: "A1example".to_owned(),
+            length: 9,
+        };
+
+        let value = serde_json::to_value(dto).expect("Generator response must serialize");
+
+        assert_eq!(value["password"], "A1example");
+        assert_eq!(value["length"], 9);
     }
 }

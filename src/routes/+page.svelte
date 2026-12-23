@@ -10,6 +10,7 @@
   import Sidebar from "$lib/components/layout/Sidebar.svelte";
   import TopBar from "$lib/components/layout/TopBar.svelte";
   import DashboardStats from "$lib/components/layout/DashboardStats.svelte";
+  import PasswordGenerator from "$lib/features/generator/PasswordGenerator.svelte";
   import VaultLayout from "$lib/components/layout/VaultLayout.svelte";
   import NotificationHost from "$lib/components/feedback/NotificationHost.svelte";
   import { APP_NAVIGATION, type AppSection } from "$lib/types/app";
@@ -193,22 +194,7 @@
           onFilter={() => notify("Фильтры появятся после подключения каталога фильтрации", "warning")}
         />
       {:else if appState.activeSection === "generator"}
-        <div class="page-heading">
-          <div>
-            <div class="eyebrow"><span class="eyebrow-dot"></span> ИНСТРУМЕНТЫ</div>
-            <h1>Генератор паролей</h1>
-            <p>Инструмент создания надёжных паролей.</p>
-          </div>
-        </div>
-
-        <section class="feature-card">
-          <div class="feature-icon blue">
-            <svg viewBox="0 0 24 24"><circle cx="8" cy="15" r="5"/><path d="m12 11 9-8M17 6l3 3M14 9l3 3"/></svg>
-          </div>
-          <h2>Генератор скоро появится</h2>
-          <p>Подключим криптографически безопасную генерацию на стороне Rust Backend. Генерация настоящих паролей не должна зависеть от случайных чисел JavaScript.</p>
-          <span class="feature-status">ЗАПЛАНИРОВАНО</span>
-        </section>
+        <PasswordGenerator />
       {:else if appState.activeSection === "security"}
         <div class="page-heading">
           <div>

@@ -11,6 +11,19 @@ export type VaultRuntimeStatusDto = {
   storageReady: boolean;
 };
 
+export type GeneratePasswordRequestDto = {
+  length: number;
+  uppercase: boolean;
+  lowercase: boolean;
+  numbers: boolean;
+  symbols: boolean;
+};
+
+export type GeneratedPasswordDto = {
+  password: string;
+  length: number;
+};
+
 // Строки ошибок IPC не содержат секретов или содержимого записей.
 export type IpcErrorDto = {
   command: string;

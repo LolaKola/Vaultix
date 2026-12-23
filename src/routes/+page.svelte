@@ -32,6 +32,8 @@
     createCategory,
     renameCategory,
     deleteCategory,
+    renameTag,
+    deleteTag,
     generatePassword,
     lockVault,
     getSecuritySettings,
@@ -564,6 +566,27 @@
     }
   }
 
+  async function handleRenameTag(id: string, name: string): Promise<void> {
+    try {
+      const affected = await renameTag(id, name);
+      await refreshEntries();
+      notify(`Тег переименован в ${affected} записях`);
+    } catch (error: unknown) {
+      notify(error instanceof Error ? error.message : "Не удалось переименовать тег", "error");
+    }
+  }
+
+  async function handleDeleteTag(id: string): Promise<void> {
+    if (!id) return;
+    try {
+      const affected = await deleteTag(id);
+      await refreshEntries();
+      notify(`Тег удалён из ${affected} записей`);
+    } catch (error: unknown) {
+      notify(error instanceof Error ? error.message : "Не удалось удалить тег", "error");
+    }
+  }
+
   function buildEntryTags(): CredentialPayloadDto["tags"] {
     const existing = vaultState.entries.find((entry) => entry.id === editingEntryId)?.tags ?? [];
     const names = Array.from(
@@ -852,7 +875,8 @@
           onCopyPassword={copyPassword}
           onEdit={() => selectedEntry && openEditModal(selectedEntry)}
           onAction={handleEntryAction}
-          onFilter={() => notify("Фильтры появятся после подключения каталога фильтрации", "warning")}
+          onRenameTag={handleRenameTag}
+          onDeleteTag={handleDeleteTag}
         />
       {:else if appState.activeSection === "generator"}
         <PasswordGenerator />

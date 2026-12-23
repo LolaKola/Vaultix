@@ -9,6 +9,8 @@
     searchQuery?: string;
     favoritesOnly?: boolean;
     onFavorite: (entryId: string) => void;
+    onRenameTag: (id: string, name: string) => void;
+    onDeleteTag: (id: string) => void;
     onCopyUsername: () => void;
     onCopyPassword: () => void;
     onEdit: () => void;
@@ -21,6 +23,8 @@
     searchQuery = $bindable(""),
     favoritesOnly = false,
     onFavorite,
+    onRenameTag,
+    onDeleteTag,
     onCopyUsername,
     onCopyPassword,
     onEdit,
@@ -39,6 +43,8 @@
     bind:searchQuery
     {favoritesOnly}
     {onFavorite}
+    {onRenameTag}
+    {onDeleteTag}
   />
 
   <EntryDetails

@@ -11,6 +11,8 @@
     searchQuery?: string;
     favoritesOnly?: boolean;
     onFavorite: (entryId: string) => void;
+    onRenameTag: (id: string, name: string) => void;
+    onDeleteTag: (id: string) => void;
   };
 
   let {
@@ -18,12 +20,16 @@
     selectedEntryId = $bindable(""),
     searchQuery = $bindable(""),
     favoritesOnly = false,
-    onFavorite
+    onFavorite,
+    onRenameTag,
+    onDeleteTag
   }: Props = $props();
 
   // Каталог строится из расшифрованных записей и не дублирует имена тегов.
   let selectedTagName = $state("all");
   let showTagFilter = $state(false);
+  let editingTagId = $state("");
+  let editingTagName = $state("");
   let availableTags = $derived.by(() => {
     const tags = new Map<string, string>();
     for (const entry of entries) {
@@ -85,6 +91,20 @@
             <option value={tag.value}>{tag.label}</option>
           {/each}
         </select>
+        {#if selectedTagName !== "all"}
+          {@const activeTag = availableTags.find((tag) => tag.value === selectedTagName)}
+          {#if activeTag}
+            <button type="button" class="tag-manage-button" onclick={() => { editingTagId = entries.flatMap((entry) => entry.tags ?? []).find((tag) => tag.name.toLocaleLowerCase() === selectedTagName)?.id ?? ""; editingTagName = activeTag.label; }}>Переименовать</button>
+            <button type="button" class="tag-manage-button danger" onclick={() => { const id = entries.flatMap((entry) => entry.tags ?? []).find((tag) => tag.name.toLocaleLowerCase() === selectedTagName)?.id; if (id) onDeleteTag(id); selectedTagName = "all"; }}>Удалить</button>
+          {/if}
+        {/if}
+      {/if}
+      {#if editingTagId}
+        <form class="tag-rename-form" onsubmit={(event) => { event.preventDefault(); if (editingTagName.trim()) onRenameTag(editingTagId, editingTagName.trim()); editingTagId = ""; }}>
+          <input aria-label="Новое имя тега" maxlength="32" bind:value={editingTagName}/>
+          <button type="submit">Сохранить</button>
+          <button type="button" onclick={() => editingTagId = ""}>Отмена</button>
+        </form>
       {/if}
     </div>
   </div>
@@ -152,4 +172,8 @@
   .entry-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
   .entry-tags span { width: fit-content; padding: 2px 6px; border: 1px solid; border-radius: 999px; font-size: 8px; line-height: 1.4; }
   .tag-filter-select { max-width: 150px; min-width: 100px; height: 32px; padding: 0 8px; border: 1px solid var(--vx-border); border-radius: 7px; color: var(--vx-text-secondary); background: var(--vx-panel, #1a202a); font: inherit; font-size: 10px; }
+  .tag-manage-button, .tag-rename-form button { border: 1px solid var(--vx-border); border-radius: 6px; padding: 5px 8px; color: var(--vx-text-secondary); background: var(--vx-panel, #1a202a); font: inherit; font-size: 10px; cursor: pointer; }
+  .tag-manage-button.danger { color: #ef7777; }
+  .tag-rename-form { display: flex; gap: 5px; align-items: center; }
+  .tag-rename-form input { width: 110px; min-width: 0; height: 28px; border: 1px solid var(--vx-border); border-radius: 6px; padding: 0 6px; color: var(--vx-text-primary); background: var(--vx-panel, #1a202a); }
 </style>

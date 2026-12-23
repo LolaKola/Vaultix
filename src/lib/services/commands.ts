@@ -7,6 +7,8 @@ import type {
   CreateCategoryRequestDto,
   DeleteCategoryRequestDto,
   RenameCategoryRequestDto,
+  RenameTagRequestDto,
+  DeleteTagRequestDto,
   CreateVaultRequestDto,
   CredentialPayloadDto,
   CredentialRecordDto,
@@ -35,6 +37,8 @@ type CommandResultMap = {
   create_category: CategoryDto;
   rename_category: CategoryDto;
   delete_category: void;
+  rename_tag: number;
+  delete_tag: number;
   get_security_settings: SecuritySettingsDto;
   save_security_settings: SecuritySettingsDto;
   record_user_activity: VaultRuntimeStatusDto;
@@ -191,6 +195,18 @@ export function renameCategory(id: string, name: string): Promise<CategoryDto> {
 export function deleteCategory(id: string, reassignTo: string): Promise<void> {
   const request: DeleteCategoryRequestDto = { id, reassignTo };
   return invokeCommand("delete_category", { request });
+}
+
+/// Переименовываем тег во всех записях, где он используется.
+export function renameTag(id: string, name: string): Promise<number> {
+  const request: RenameTagRequestDto = { id, name };
+  return invokeCommand("rename_tag", { request });
+}
+
+/// Удаляем тег из всех связанных зашифрованных записей.
+export function deleteTag(id: string): Promise<number> {
+  const request: DeleteTagRequestDto = { id };
+  return invokeCommand("delete_tag", { request });
 }
 
 /// Загружаем настройки автоблокировки и срока очистки clipboard.

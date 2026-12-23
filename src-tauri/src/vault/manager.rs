@@ -12,7 +12,7 @@ use crate::{
     core::dto::{
         CategoryDto, CreateCategoryRequestDto, CreateCredentialRequestDto, CreateVaultRequestDto,
         CredentialIdRequestDto, CredentialPayloadDto, CredentialRecordDto,
-        DeleteCategoryRequestDto, RenameCategoryRequestDto, SaveSecuritySettingsRequestDto,
+        DeleteCategoryRequestDto, DeleteTagRequestDto, RenameCategoryRequestDto, RenameTagRequestDto, SaveSecuritySettingsRequestDto,
         SearchCredentialsRequestDto, SecuritySettingsDto, UnlockVaultRequestDto,
         UpdateCredentialRequestDto, VaultRuntimeStatusDto,
     },
@@ -572,6 +572,54 @@ impl VaultManager {
         )?;
         self.repository
             .apply_category_change(&entries, None, Some(&request.id))
+    }
+
+    /// Переименовываем тег во всех связанных записях атомарно.
+    pub fn rename_tag(&self, request: RenameTagRequestDto) -> Result<usize> {
+        let _transition = self.lock_session_transition()?;
+        ensure!(!request.id.trim().is_empty() && request.id.len() <= 64 && !request.id.chars().any(char::is_control), "Некорректный идентификатор тега");
+        let name = request.name.trim().to_owned();
+        ensure!(!name.is_empty(), "Введите название тега");
+        ensure!(name.chars().count() <= 32, "Название тега не должно превышать 32 символа");
+        ensure!(!name.chars().any(char::is_control), "Название тега содержит недопустимые символы");
+        let master_key = self.active_master_key()?;
+        let mut replacements = Vec::new();
+        let mut affected = 0usize;
+        for encrypted in self.repository.list_entries()? {
+            let mut record = decrypt_credential(&master_key, encrypted.clone())?;
+            if !record.payload.tags.iter().any(|tag| tag.id == request.id) { continue; }
+            ensure!(!record.payload.tags.iter().any(|other| other.id != request.id && other.name.eq_ignore_ascii_case(&name)), "В одной записи уже существует тег с таким названием");
+            for tag in &mut record.payload.tags { if tag.id == request.id { tag.name = name.clone(); } }
+            let plaintext = Zeroizing::new(serde_json::to_vec(&record.payload).context("Не удалось сериализовать запись")?);
+            let (wrapped_dek, encrypted_payload) = envelope::seal_record(&master_key, &encrypted.id, &record.payload.record_type, plaintext.as_slice())?;
+            replacements.push(EncryptedCredential { id: encrypted.id, record_type: record.payload.record_type.clone(), wrapped_dek, encrypted_payload, payload_version: RECORD_PAYLOAD_VERSION, created_at: encrypted.created_at, updated_at: current_unix_timestamp()?.max(encrypted.updated_at) });
+            affected += 1;
+        }
+        ensure!(affected > 0, "Тег больше не используется в записях");
+        self.repository.apply_entry_changes(&replacements)?;
+        Ok(affected)
+    }
+
+    /// Удаляем тег из всех связанных записей одной транзакцией.
+    pub fn delete_tag(&self, request: DeleteTagRequestDto) -> Result<usize> {
+        let _transition = self.lock_session_transition()?;
+        ensure!(!request.id.trim().is_empty() && request.id.len() <= 64 && !request.id.chars().any(char::is_control), "Некорректный идентификатор тега");
+        let master_key = self.active_master_key()?;
+        let mut replacements = Vec::new();
+        let mut affected = 0usize;
+        for encrypted in self.repository.list_entries()? {
+            let mut record = decrypt_credential(&master_key, encrypted.clone())?;
+            let previous_len = record.payload.tags.len();
+            record.payload.tags.retain(|tag| tag.id != request.id);
+            if record.payload.tags.len() == previous_len { continue; }
+            let plaintext = Zeroizing::new(serde_json::to_vec(&record.payload).context("Не удалось сериализовать запись")?);
+            let (wrapped_dek, encrypted_payload) = envelope::seal_record(&master_key, &encrypted.id, &record.payload.record_type, plaintext.as_slice())?;
+            replacements.push(EncryptedCredential { id: encrypted.id, record_type: record.payload.record_type.clone(), wrapped_dek, encrypted_payload, payload_version: RECORD_PAYLOAD_VERSION, created_at: encrypted.created_at, updated_at: current_unix_timestamp()?.max(encrypted.updated_at) });
+            affected += 1;
+        }
+        ensure!(affected > 0, "Тег больше не используется в записях");
+        self.repository.apply_entry_changes(&replacements)?;
+        Ok(affected)
     }
 
     /// Создаём запись с независимым DEK. В SQLite попадают только конверты и технические поля.

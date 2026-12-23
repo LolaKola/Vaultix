@@ -6,5 +6,6 @@ pub mod clipboard_clear;
 pub mod generator;
 pub mod passwords;
 pub mod security;
+pub mod tags;
 pub mod vault;
 pub mod window;

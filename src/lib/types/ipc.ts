@@ -105,6 +105,9 @@ export type DeleteCategoryRequestDto = {
   reassignTo: string;
 };
 
+export type RenameTagRequestDto = { id: string; name: string };
+export type DeleteTagRequestDto = { id: string };
+
 export type GeneratePasswordRequestDto = {
   length: number;
   uppercase: boolean;

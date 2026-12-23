@@ -108,6 +108,8 @@ pub fn run() -> tauri::Result<()> {
             commands::categories::create_category,
             commands::categories::rename_category,
             commands::categories::delete_category,
+            commands::tags::rename_tag,
+            commands::tags::delete_tag,
             commands::generator::generate_password
         ])
         .build(tauri::generate_context!())?;

@@ -183,6 +183,16 @@ pub struct DeleteCategoryRequestDto {
     pub reassign_to: String,
 }
 
+/// Переименование тега во всех связанных записях.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RenameTagRequestDto { pub id: String, pub name: String }
+
+/// Удаление тега из всех связанных записей.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeleteTagRequestDto { pub id: String }
+
 /// Настройки безопасности не содержат пользовательских секретов.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

@@ -32,7 +32,9 @@ type CommandResultMap = {
   record_user_activity: VaultRuntimeStatusDto;
   enforce_idle_lock: VaultRuntimeStatusDto;
   copy_sensitive_text: ClipboardCopyResultDto;
+  copy_generated_password: ClipboardCopyResultDto;
   clear_sensitive_clipboard: boolean;
+  show_main_window: void;
 };
 
 export class IpcError extends Error {
@@ -192,4 +194,15 @@ export function copySensitiveText(
 /// Очищаем только clipboard lease, который всё ещё принадлежит Vaultix.
 export function clearSensitiveClipboard(): Promise<boolean> {
   return invokeCommand("clear_sensitive_clipboard");
+}
+
+
+/// Копируем только что созданный генератором пароль даже при заблокированном Vault.
+export function copyGeneratedPassword(text: string): Promise<ClipboardCopyResultDto> {
+  return invokeCommand("copy_generated_password", { request: { text } });
+}
+
+/// Показываем основное окно из компактного Quick Access.
+export function showMainWindow(): Promise<void> {
+  return invokeCommand("show_main_window");
 }

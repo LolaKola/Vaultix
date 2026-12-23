@@ -1,4 +1,5 @@
 use anyhow::Result;
+use tauri::Emitter;
 
 use crate::{
     core::dto::{CreateVaultRequestDto, UnlockVaultRequestDto, VaultRuntimeStatusDto},
@@ -52,6 +53,7 @@ pub async fn unlock_vault(
 pub async fn lock_vault(
     manager: tauri::State<'_, VaultManager>,
     clipboard: tauri::State<'_, ClipboardProtection>,
+    app: tauri::AppHandle,
 ) -> Result<VaultRuntimeStatusDto, String> {
     let manager = manager.inner().clone();
     let clipboard = clipboard.inner().clone();
@@ -61,6 +63,8 @@ pub async fn lock_vault(
             let status = manager.lock_vault()?;
             // Даже если очистка clipboard завершится ошибкой, сам Vault останется заблокированным.
             let _ = clipboard.clear_sensitive_clipboard();
+            let _ = clipboard.clear_generated_password();
+            let _ = app.emit("vaultix://vault-locked", ());
             Ok(status)
         },
         "заблокировать хранилище",

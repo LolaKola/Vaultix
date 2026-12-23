@@ -2,6 +2,7 @@ import type { ClipboardCopyResultDto } from "$lib/types/ipc";
 import {
   IpcError,
   clearSensitiveClipboard,
+  copyGeneratedPassword,
   copySensitiveText
 } from "$lib/services/commands";
 
@@ -16,10 +17,13 @@ const fallbackLeases = new Set<FallbackClipboardLease>();
 /// На платформах без системного provider используем compare-before-clear через Clipboard API.
 export async function copySecretToClipboard(
   text: string,
-  clearAfterSeconds: number
+  clearAfterSeconds: number,
+  allowWhileVaultLocked = false
 ): Promise<ClipboardCopyResultDto> {
   try {
-    return await copySensitiveText(text);
+    return allowWhileVaultLocked
+      ? await copyGeneratedPassword(text)
+      : await copySensitiveText(text);
   } catch (error: unknown) {
     const nativeProviderUnavailable =
       error instanceof IpcError &&

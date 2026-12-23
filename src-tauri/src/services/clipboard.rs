@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex};
 use std::{thread, time::Duration};
 
 use anyhow::{Result, ensure};
+use zeroize::Zeroizing;
 
 use crate::security::secure_memory::SecretString;
 
@@ -20,9 +21,65 @@ struct ClipboardLease {
 pub struct ClipboardProtection {
     #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
     last_lease: Arc<Mutex<Option<ClipboardLease>>>,
+    // Разрешаем копировать без разблокировки только пароль, который выдал Rust Generator.
+    generated_password: Arc<Mutex<Option<Zeroizing<String>>>>,
 }
 
 impl ClipboardProtection {
+    /// Запоминаем только результат Rust Generator для последующего защищённого копирования.
+    pub fn register_generated_password(&self, password: &str) -> Result<()> {
+        ensure!(!password.is_empty(), "Сгенерированный пароль пуст");
+        ensure!(
+            password.len() <= 512,
+            "Сгенерированный пароль слишком длинный"
+        );
+
+        let mut generated_password = self
+            .generated_password
+            .lock()
+            .map_err(|_| anyhow::anyhow!("Кэш генератора Vaultix повреждён"))?;
+
+        *generated_password = Some(Zeroizing::new(password.to_owned()));
+        Ok(())
+    }
+
+    /// Очищаем кэш пароля генератора при блокировке или выходе из приложения.
+    pub fn clear_generated_password(&self) -> Result<()> {
+        let mut generated_password = self
+            .generated_password
+            .lock()
+            .map_err(|_| anyhow::anyhow!("Кэш генератора Vaultix повреждён"))?;
+
+        *generated_password = None;
+        Ok(())
+    }
+
+    /// Копируем только значение, ранее выданное Rust Generator, без универсального clipboard-write IPC.
+    pub fn copy_registered_generated_password(
+        &self,
+        text: &SecretString,
+        clear_after_seconds: u16,
+        owner_window: isize,
+    ) -> Result<()> {
+        let is_registered = {
+            let generated_password = self
+                .generated_password
+                .lock()
+                .map_err(|_| anyhow::anyhow!("Кэш генератора Vaultix повреждён"))?;
+
+            generated_password
+                .as_ref()
+                .is_some_and(|registered| registered.as_str() == text.expose_secret())
+        };
+
+        ensure!(
+            is_registered,
+            "Этот пароль не совпадает с последним результатом Rust Generator"
+        );
+
+        self.copy_sensitive_text(text, clear_after_seconds, owner_window)
+    }
+
     /// Копируем секрет и запускаем независимую проверку владения через заданный интервал.
     pub fn copy_sensitive_text(
         &self,
@@ -158,19 +215,18 @@ fn lease_is_current(current: Option<ClipboardLease>, expected: ClipboardLease) -
 
 #[cfg(target_os = "windows")]
 mod platform {
-    use std::ptr::{copy_nonoverlapping, null_mut};
+    use std::ptr::copy_nonoverlapping;
 
     use anyhow::{Result, bail};
     use windows_sys::Win32::{
-        Foundation::HWND,
+        Foundation::{GlobalFree, HWND},
         System::{
             DataExchange::{
-                CF_UNICODETEXT, CloseClipboard, EmptyClipboard, GetClipboardData,
-                GetClipboardSequenceNumber, OpenClipboard, SetClipboardData,
+                CloseClipboard, EmptyClipboard, GetClipboardData, GetClipboardSequenceNumber,
+                OpenClipboard, SetClipboardData,
             },
-            Memory::{
-                GMEM_MOVEABLE, GlobalAlloc, GlobalFree, GlobalLock, GlobalSize, GlobalUnlock,
-            },
+            Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock},
+            Ole::CF_UNICODETEXT,
         },
     };
     use zeroize::Zeroizing;
@@ -245,7 +301,7 @@ mod platform {
         }
 
         // После успешной передачи handle принадлежит системе, освободит его EmptyClipboard.
-        let stored = unsafe { SetClipboardData(CF_UNICODETEXT, allocation) };
+        let stored = unsafe { SetClipboardData(CF_UNICODETEXT.into(), allocation) };
         if stored.is_null() {
             unsafe {
                 GlobalFree(allocation);
@@ -279,7 +335,7 @@ mod platform {
         }
 
         // Перед освобождением системного блока затираем его содержимое в памяти.
-        let stored = unsafe { GetClipboardData(CF_UNICODETEXT) };
+        let stored = unsafe { GetClipboardData(CF_UNICODETEXT.into()) };
         if !stored.is_null() {
             let allocation = stored;
             let allocation_size = unsafe { GlobalSize(allocation) };
@@ -305,6 +361,8 @@ mod platform {
 
 #[cfg(test)]
 mod tests {
+    use anyhow::Result;
+
     use super::{ClipboardLease, ClipboardProtection, SecretString, lease_is_current};
 
     #[test]
@@ -317,6 +375,44 @@ mod tests {
         assert!(service.copy_sensitive_text(&secret, 0, 1).is_err());
         assert!(service.copy_sensitive_text(&secret, 601, 1).is_err());
         assert!(service.copy_sensitive_text(&secret, 30, 0).is_err());
+    }
+
+    #[test]
+    fn generated_password_copy_rejects_text_not_issued_by_rust_generator() -> Result<()> {
+        let service = ClipboardProtection::default();
+        service.register_generated_password("rust-generated-password")?;
+
+        let arbitrary_text = SecretString::new("arbitrary-webview-text".to_owned());
+        let error = service
+            .copy_registered_generated_password(&arbitrary_text, 30, 0)
+            .expect_err("Произвольный текст нельзя копировать через bypass-команду");
+
+        assert!(
+            error
+                .to_string()
+                .contains("не совпадает с последним результатом Rust Generator")
+        );
+
+        service.register_generated_password("new-generated-password")?;
+        let previous_text = SecretString::new("rust-generated-password".to_owned());
+        assert!(
+            service
+                .copy_registered_generated_password(&previous_text, 30, 0)
+                .is_err()
+        );
+
+        service.clear_generated_password()?;
+        assert!(
+            service
+                .copy_registered_generated_password(
+                    &SecretString::new("new-generated-password".to_owned()),
+                    30,
+                    0
+                )
+                .is_err()
+        );
+
+        Ok(())
     }
 
     #[test]

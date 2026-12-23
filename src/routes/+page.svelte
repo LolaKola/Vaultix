@@ -1,8 +1,10 @@
 
 <script lang="ts">
   import { onMount } from "svelte";
+  import { emit, listen } from "@tauri-apps/api/event";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import VaultAccess from "$lib/features/auth/VaultAccess.svelte";
+  import QuickAccess from "$lib/features/tray/QuickAccess.svelte";
   import Button from "$lib/components/ui/Button.svelte";
   import IconButton from "$lib/components/ui/IconButton.svelte";
   import Input from "$lib/components/ui/Input.svelte";
@@ -64,6 +66,7 @@
   let idleTimer: number | undefined;
   let lastActivitySentAt = 0;
   let resetIdleTimer: () => void = () => {};
+  let isQuickAccessWindow = $state(false);
 
   const categoryOptions = [
     { value: "Работа", label: "Работа" },
@@ -100,8 +103,54 @@
 
   // При запуске загружаем состояние Vault и настройки реальной безопасности.
   onMount(() => {
+    // Tauri открывает тот же статический entrypoint для отдельного компактного окна.
+    if (getCurrentWindow().label === "quick-access") {
+      isQuickAccessWindow = true;
+      return () => {};
+    }
+
     let disposed = false;
     let unlistenFocus: (() => void) | undefined;
+    let unlistenVaultLocked: (() => void) | undefined;
+    let unlistenVaultUnlocked: (() => void) | undefined;
+    let unlistenCredentialChanged: (() => void) | undefined;
+
+    // Tray, Rust idle monitor и команда ручной блокировки синхронизируют состояние UI через событие.
+    void listen("vaultix://vault-locked", () => {
+      if (!appState.backend.vaultStatus?.unlocked) return;
+
+      void getVaultStatus()
+        .then((status) => finishVaultLock(status))
+        .catch((error: unknown) => {
+          notify(error instanceof Error ? error.message : "Не удалось обновить статус блокировки", "error");
+        });
+    }).then((unlisten) => {
+      if (disposed) unlisten();
+      else unlistenVaultLocked = unlisten;
+    });
+
+    // Quick Access может открыть Vault, пока главное окно находится в трее.
+    void listen<VaultRuntimeStatusDto>("vaultix://vault-unlocked", ({ payload }) => {
+      if (!payload.unlocked || appState.backend.vaultStatus?.unlocked) return;
+      void handleVaultAuthenticated(payload);
+    }).then((unlisten) => {
+      if (disposed) unlisten();
+      else unlistenVaultUnlocked = unlisten;
+    });
+
+
+
+    // Quick Access может сохранять записи, пока основное окно скрыто.
+    void listen("vaultix://credential-changed", () => {
+      if (!disposed && appState.backend.vaultStatus?.unlocked) {
+        void refreshEntries().catch((error: unknown) => {
+          notify(error instanceof Error ? error.message : "Не удалось обновить список записей", "error");
+        });
+      }
+    }).then((unlisten) => {
+      if (disposed) unlisten();
+      else unlistenCredentialChanged = unlisten;
+    });
 
     const scheduleIdleLock = (): void => {
       if (idleTimer !== undefined) {
@@ -232,6 +281,9 @@
       idleTimer = undefined;
       resetIdleTimer = () => {};
       unlistenFocus?.();
+      unlistenVaultLocked?.();
+      unlistenVaultUnlocked?.();
+      unlistenCredentialChanged?.();
 
       for (const eventName of activityEvents) {
         window.removeEventListener(eventName, onActivity);
@@ -271,6 +323,8 @@
     appState.backend.error = null;
     appState.showVaultAccess = false;
     appState.showCreateModal = false;
+    // Синхронизируем состояние разблокировки со вторым окном, если оно открыто из трея.
+    await emit("vaultix://vault-unlocked", status);
 
     try {
       await refreshEntries();
@@ -514,7 +568,9 @@
   />
 </svelte:head>
 
-{#if appState.showVaultAccess}
+{#if isQuickAccessWindow}
+  <QuickAccess />
+{:else if appState.showVaultAccess}
   <VaultAccess onAuthenticated={handleVaultAuthenticated} />
 {:else}
   <div class="app-shell">

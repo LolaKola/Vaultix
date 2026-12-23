@@ -64,7 +64,8 @@
     try {
       const result = await copySecretToClipboard(
         generatedPassword,
-        settingsState.clipboardClearSeconds
+        settingsState.clipboardClearSeconds,
+        true
       );
 
       copyMessage = result.ownershipGuarded

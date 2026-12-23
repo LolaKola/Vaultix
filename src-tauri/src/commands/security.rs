@@ -1,7 +1,9 @@
 use anyhow::Result;
+use tauri::Emitter;
 
 use crate::{
     core::dto::{SaveSecuritySettingsRequestDto, SecuritySettingsDto, VaultRuntimeStatusDto},
+    services::clipboard::ClipboardProtection,
     vault::manager::VaultManager,
 };
 
@@ -23,6 +25,7 @@ pub async fn get_security_settings(
     manager: tauri::State<'_, VaultManager>,
 ) -> Result<SecuritySettingsDto, String> {
     let manager = manager.inner().clone();
+
     run_blocking(
         move || manager.get_security_settings(),
         "прочитать настройки безопасности",
@@ -37,6 +40,7 @@ pub async fn save_security_settings(
     request: SaveSecuritySettingsRequestDto,
 ) -> Result<SecuritySettingsDto, String> {
     let manager = manager.inner().clone();
+
     run_blocking(
         move || manager.save_security_settings(request),
         "сохранить настройки безопасности",
@@ -44,29 +48,54 @@ pub async fn save_security_settings(
     .await
 }
 
-/// Сообщаем Rust Backend о действиях пользователя.
+/// Сообщаем Rust Backend о действиях пользователя и обрабатываем истёкшую сессию.
 #[tauri::command]
 pub async fn record_user_activity(
     manager: tauri::State<'_, VaultManager>,
+    clipboard: tauri::State<'_, ClipboardProtection>,
+    app: tauri::AppHandle,
 ) -> Result<VaultRuntimeStatusDto, String> {
     let manager = manager.inner().clone();
+    let clipboard = clipboard.inner().clone();
+
     run_blocking(
-        move || manager.register_user_activity(),
+        move || {
+            let status = manager.register_user_activity()?;
+
+            if !status.unlocked {
+                // Heartbeat мог первым обнаружить просроченную сессию вместо фонового монитора.
+                let _ = clipboard.clear_sensitive_clipboard();
+                let _ = clipboard.clear_generated_password();
+                let _ = app.emit("vaultix://vault-locked", ());
+            }
+
+            Ok(status)
+        },
         "обновить активность сессии",
     )
     .await
 }
 
-/// Сверяем deadline сессии. Реальное удаление ключа выполняет также Rust idle monitor.
+/// Сверяем deadline и очищаем временные секреты при автоматической блокировке.
 #[tauri::command]
 pub async fn enforce_idle_lock(
     manager: tauri::State<'_, VaultManager>,
+    clipboard: tauri::State<'_, ClipboardProtection>,
+    app: tauri::AppHandle,
 ) -> Result<VaultRuntimeStatusDto, String> {
     let manager = manager.inner().clone();
+    let clipboard = clipboard.inner().clone();
 
     run_blocking(
         move || {
-            manager.lock_if_idle()?;
+            let expired = manager.lock_if_idle()?;
+
+            if expired {
+                let _ = clipboard.clear_sensitive_clipboard();
+                let _ = clipboard.clear_generated_password();
+                let _ = app.emit("vaultix://vault-locked", ());
+            }
+
             manager.read_runtime_status()
         },
         "проверить автоматическую блокировку",

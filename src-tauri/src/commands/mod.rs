@@ -6,3 +6,4 @@ pub mod generator;
 pub mod passwords;
 pub mod security;
 pub mod vault;
+pub mod window;

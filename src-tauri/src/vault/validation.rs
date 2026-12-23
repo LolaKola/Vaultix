@@ -1,15 +1,11 @@
 use std::collections::HashSet;
 
-use anyhow::{ensure, Result};
+use anyhow::{Result, ensure};
 use rusqlite::Connection;
 
 // Проверяем версию, обязательные таблицы и физическую целостность БД перед использованием.
-pub(super) fn validate_schema(
-    connection: &Connection,
-    expected_schema_version: i64,
-) -> Result<()> {
-    let schema_version: i64 =
-        connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+pub(super) fn validate_schema(connection: &Connection, expected_schema_version: i64) -> Result<()> {
+    let schema_version: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
 
     ensure!(
         schema_version == expected_schema_version,

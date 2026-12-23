@@ -13,5 +13,6 @@ fn build_app_info() -> Result<AppInfoDto> {
 
 #[tauri::command]
 pub async fn get_app_info() -> Result<AppInfoDto, String> {
-    build_app_info().map_err(|error| format!("Не удалось получить информацию приложения: {error:#}"))
+    build_app_info()
+        .map_err(|error| format!("Не удалось получить информацию приложения: {error:#}"))
 }

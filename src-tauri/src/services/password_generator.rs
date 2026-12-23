@@ -14,8 +14,8 @@ const SYMBOLS: &[u8] = b"!@#$%^&*()-_=+[]{}:,.?";
 fn random_index(upper_bound: usize) -> Result<usize> {
     ensure!(upper_bound > 0, "Внутренняя ошибка: пустой набор символов");
 
-    let upper_bound = u64::try_from(upper_bound)
-        .context("Размер набора символов не поддерживается")?;
+    let upper_bound =
+        u64::try_from(upper_bound).context("Размер набора символов не поддерживается")?;
     let accepted_range = u64::MAX - (u64::MAX % upper_bound);
 
     loop {
@@ -50,9 +50,7 @@ fn secure_shuffle(characters: &mut [u8]) -> Result<()> {
 }
 
 // Создаём пароль только из системной случайности; JavaScript RNG не используется.
-pub fn generate_password(
-    request: &GeneratePasswordRequestDto,
-) -> Result<GeneratedPasswordDto> {
+pub fn generate_password(request: &GeneratePasswordRequestDto) -> Result<GeneratedPasswordDto> {
     ensure!(
         (MIN_PASSWORD_LENGTH..=MAX_PASSWORD_LENGTH).contains(&request.length),
         "Длина пароля должна быть от {MIN_PASSWORD_LENGTH} до {MAX_PASSWORD_LENGTH} символов"
@@ -125,15 +123,34 @@ mod tests {
 
     #[test]
     fn generated_password_has_requested_length_and_every_enabled_group() {
-        let generated =
-            generate_password(&request(48)).expect("Password generation must succeed");
+        let generated = generate_password(&request(48)).expect("Password generation must succeed");
 
         assert_eq!(generated.length, 48);
         assert_eq!(generated.password.len(), 48);
-        assert!(generated.password.bytes().any(|value| value.is_ascii_uppercase()));
-        assert!(generated.password.bytes().any(|value| value.is_ascii_lowercase()));
-        assert!(generated.password.bytes().any(|value| value.is_ascii_digit()));
-        assert!(generated.password.bytes().any(|value| SYMBOLS.contains(&value)));
+        assert!(
+            generated
+                .password
+                .bytes()
+                .any(|value| value.is_ascii_uppercase())
+        );
+        assert!(
+            generated
+                .password
+                .bytes()
+                .any(|value| value.is_ascii_lowercase())
+        );
+        assert!(
+            generated
+                .password
+                .bytes()
+                .any(|value| value.is_ascii_digit())
+        );
+        assert!(
+            generated
+                .password
+                .bytes()
+                .any(|value| SYMBOLS.contains(&value))
+        );
     }
 
     #[test]
@@ -146,11 +163,15 @@ mod tests {
             symbols: false,
         };
 
-        let generated =
-            generate_password(&request).expect("Numeric-only password generation must succeed");
+        let generated = generate_password(&request).expect("Numeric-only password generation must succeed");
 
         assert_eq!(generated.password.len(), 32);
-        assert!(generated.password.bytes().all(|value| value.is_ascii_digit()));
+        assert!(
+            generated
+                .password
+                .bytes()
+                .all(|value| value.is_ascii_digit())
+        );
     }
 
     #[test]

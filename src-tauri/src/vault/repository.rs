@@ -1,19 +1,12 @@
-use std::{
-    path::PathBuf,
-    time::Duration,
-};
+use std::{path::PathBuf, time::Duration};
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 use rusqlite::{Connection, OpenFlags};
 
-use super::{
-    models::VaultStorageState,
-    validation::validate_schema,
-};
+use super::{models::VaultStorageState, validation::validate_schema};
 
 const CURRENT_SCHEMA_VERSION: i64 = 1;
-const INITIAL_MIGRATION: &str =
-    include_str!("../../migrations/0001_initial.sql");
+const INITIAL_MIGRATION: &str = include_str!("../../migrations/0001_initial.sql");
 
 #[derive(Debug, Clone)]
 pub(super) struct VaultRepository {
@@ -27,8 +20,8 @@ impl VaultRepository {
             .context("Не удалось создать каталог данных Vaultix")?;
 
         let database_path = app_data_dir.join("vaultix.sqlite3");
-        let mut connection = Connection::open(&database_path)
-            .context("Не удалось создать локальную базу SQLite")?;
+        let mut connection =
+            Connection::open(&database_path).context("Не удалось создать локальную базу SQLite")?;
 
         configure_connection(&connection)?;
         connection.pragma_update(None, "journal_mode", "WAL")?;
@@ -42,11 +35,9 @@ impl VaultRepository {
     // Открываем существующую БД без SQLITE_OPEN_CREATE: удалённая БД не должна
     // незаметно заменяться пустым файлом при обычном чтении состояния.
     fn open_existing_connection(&self) -> Result<Connection> {
-        let connection = Connection::open_with_flags(
-            &self.database_path,
-            OpenFlags::SQLITE_OPEN_READ_WRITE,
-        )
-        .context("Не удалось открыть существующую базу SQLite")?;
+        let connection =
+            Connection::open_with_flags(&self.database_path, OpenFlags::SQLITE_OPEN_READ_WRITE)
+                .context("Не удалось открыть существующую базу SQLite")?;
 
         configure_connection(&connection)?;
         Ok(connection)
@@ -83,8 +74,7 @@ fn configure_connection(connection: &Connection) -> Result<()> {
 
 // Каждая миграция и обновление user_version фиксируются одной транзакцией.
 fn apply_migrations(connection: &mut Connection) -> Result<()> {
-    let current_version: i64 =
-        connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+    let current_version: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
 
     if current_version < 0 {
         bail!("База SQLite содержит некорректную версию схемы");
@@ -121,8 +111,7 @@ mod tests {
         apply_migrations(&mut connection)?;
         validate_schema(&connection, CURRENT_SCHEMA_VERSION)?;
 
-        let version: i64 =
-            connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+        let version: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
 
         assert_eq!(version, CURRENT_SCHEMA_VERSION);
         Ok(())
@@ -138,7 +127,11 @@ mod tests {
             .query_map([], |row| row.get::<_, String>(1))?
             .collect::<rusqlite::Result<Vec<_>>>()?;
 
-        assert!(entry_columns.iter().any(|column| column == "encrypted_payload"));
+        assert!(
+            entry_columns
+                .iter()
+                .any(|column| column == "encrypted_payload")
+        );
         assert!(!entry_columns.iter().any(|column| column == "password"));
         assert!(!entry_columns.iter().any(|column| column == "username"));
         assert!(!entry_columns.iter().any(|column| column == "title"));
@@ -156,14 +149,10 @@ mod tests {
     #[test]
     fn migration_refuses_to_downgrade_a_newer_schema() -> Result<()> {
         let mut connection = Connection::open_in_memory()?;
-        connection.pragma_update(
-            None,
-            "user_version",
-            CURRENT_SCHEMA_VERSION + 1,
-        )?;
+        connection.pragma_update(None, "user_version", CURRENT_SCHEMA_VERSION + 1)?;
 
-        let error = apply_migrations(&mut connection)
-            .expect_err("Новая версия схемы должна отклоняться");
+        let error =
+            apply_migrations(&mut connection).expect_err("Новая версия схемы должна отклоняться");
 
         assert!(error.to_string().contains("новее"));
         Ok(())

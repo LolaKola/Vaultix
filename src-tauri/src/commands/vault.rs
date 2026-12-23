@@ -10,11 +10,7 @@ pub async fn get_vault_status(
 
     let result = tauri::async_runtime::spawn_blocking(move || manager.read_runtime_status())
         .await
-        .map_err(|error| {
-            format!("Не удалось выполнить запрос состояния хранилища: {error}")
-        })?;
+        .map_err(|error| format!("Не удалось выполнить запрос состояния хранилища: {error}"))?;
 
-    result.map_err(|error| {
-        format!("Не удалось получить состояние хранилища: {error:#}")
-    })
+    result.map_err(|error| format!("Не удалось получить состояние хранилища: {error:#}"))
 }

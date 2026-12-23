@@ -1,0 +1,48 @@
+/* Базовая тема и типографика Vaultix. */
+:root {
+    font-family:
+        "Segoe UI Variable",
+        "Segoe UI",
+        Inter,
+        sans-serif;
+
+    font-synthesis: none;
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+
+    font-optical-sizing: auto;
+    font-weight: 400;
+
+    background: var(--vx-bg);
+    color: var(--vx-text);
+}
+
+* {
+    box-sizing: border-box;
+}
+
+button,
+input,
+textarea,
+select {
+    font: inherit;
+}
+
+button {
+    color: inherit;
+}
+
+::selection {
+    color: white;
+    background: rgba(87, 152, 255, 0.35);
+}
+
+:focus-visible {
+    outline: 2px solid var(--vx-accent);
+    outline-offset: 3px;
+}
+
+button:focus:not(:focus-visible) {
+    outline: none;
+}

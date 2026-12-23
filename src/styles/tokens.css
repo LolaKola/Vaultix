@@ -1,0 +1,36 @@
+/* Централизованные дизайн-токены Vaultix. */
+:root {
+    color-scheme: dark;
+
+    --vx-bg: #101216;
+    --vx-sidebar: #141820;
+    --vx-surface: #191e27;
+    --vx-surface-hover: #202733;
+    --vx-surface-raised: #222a36;
+
+    --vx-border: rgba(255, 255, 255, 0.075);
+    --vx-border-strong: rgba(255, 255, 255, 0.12);
+
+    --vx-accent: #5798ff;
+    --vx-accent-hover: #70a8ff;
+    --vx-accent-soft: rgba(87, 152, 255, 0.12);
+
+    --vx-text: #f1f4fa;
+    --vx-text-secondary: #9ba5b5;
+    --vx-text-muted: #697486;
+
+    --vx-success: #45c99a;
+    --vx-warning: #eab76b;
+    --vx-danger: #ed727e;
+
+    --vx-radius-sm: 8px;
+    --vx-radius-md: 12px;
+    --vx-radius-lg: 16px;
+    --vx-radius-xl: 20px;
+
+    --vx-sidebar-width: 248px;
+
+    --vx-shadow: 0 18px 50px rgba(0, 0, 0, 0.24);
+
+    --vx-transition: 160ms ease;
+}

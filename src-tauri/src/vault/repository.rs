@@ -460,6 +460,31 @@ impl VaultRepository {
         Ok(())
     }
 
+    /// Импортируем legacy-теги одной транзакцией, не перезаписывая существующие ID.
+    pub(super) fn insert_tags_if_missing(&self, tags: &[EncryptedTag]) -> Result<usize> {
+        if tags.is_empty() {
+            return Ok(0);
+        }
+
+        let mut connection = self.open_existing_connection()?;
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let mut inserted = 0usize;
+
+        for tag in tags {
+            ensure!(
+                tag.payload_version == 1 && !tag.encrypted_payload.is_empty(),
+                "Некорректный ciphertext импортируемого тега"
+            );
+            inserted += transaction.execute(
+                "INSERT OR IGNORE INTO tags (id, encrypted_payload, payload_version, sort_order, created_at, updated_at) VALUES (?1, ?2, ?3, (SELECT COALESCE(MAX(sort_order) + 1, 0) FROM tags), ?4, ?5)",
+                params![tag.id, tag.encrypted_payload, tag.payload_version, tag.created_at, tag.updated_at],
+            )?;
+        }
+
+        transaction.commit()?;
+        Ok(inserted)
+    }
+
     /// Получаем список зашифрованных тегов в пользовательском порядке.
     pub(super) fn list_tags(&self) -> Result<Vec<EncryptedTag>> {
         let connection = self.open_existing_connection()?;

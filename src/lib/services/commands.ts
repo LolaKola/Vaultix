@@ -221,6 +221,11 @@ export function listTagCatalog(): Promise<TagCatalogDto[]> {
   return invokeCommand("list_tag_catalog");
 }
 
+/// Однократно переносим старые теги записей в независимый каталог.
+export function importLegacyTagCatalog(): Promise<number> {
+  return invokeCommand("import_legacy_tag_catalog");
+}
+
 /// Создаём тег независимо от записи.
 export function createTagCatalog(request: CreateTagCatalogRequestDto): Promise<TagCatalogDto> {
   return invokeCommand("create_tag_catalog", { request });

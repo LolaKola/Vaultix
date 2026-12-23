@@ -35,6 +35,7 @@
     renameTag,
     deleteTag,
     listTagCatalog,
+    importLegacyTagCatalog,
     createTagCatalog,
     updateTagCatalog,
     deleteTagCatalog,
@@ -91,6 +92,7 @@
   let showCreateCategoryModal = $state(false);
   let customCategories = $state<CategoryDto[]>([]);
   let tagCatalog = $state<TagCatalogDto[]>([]);
+  let legacyTagsImported = $state(false);
   let tagCatalogSearch = $state("");
   let tagCatalogSort = $state<"name-asc" | "name-desc" | "updated-desc" | "updated-asc">("name-asc");
   let selectedCatalogTagIds = $state<string[]>([]);
@@ -180,6 +182,13 @@
   }
 
   async function refreshTagCatalog(): Promise<void> {
+    if (!legacyTagsImported) {
+      const importedCount = await importLegacyTagCatalog();
+      legacyTagsImported = true;
+      if (importedCount > 0) {
+        notify(`Импортировано старых тегов: ${importedCount}`);
+      }
+    }
     tagCatalog = await listTagCatalog();
   }
 
@@ -490,6 +499,8 @@
     setVaultEntries([]);
     customCategories = [];
     tagCatalog = [];
+    legacyTagsImported = false;
+    selectedCatalogTagIds = [];
     resetCatalogTagForm();
     resetEntryForm();
     appState.showVaultAccess = true;

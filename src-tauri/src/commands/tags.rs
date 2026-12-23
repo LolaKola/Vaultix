@@ -49,6 +49,19 @@ pub async fn list_tag_catalog(
     run_blocking(move || manager.list_tag_catalog(), "получить каталог тегов").await
 }
 
+/// Импортируем старые теги из зашифрованных записей без потери ID и оформления.
+#[tauri::command]
+pub async fn import_legacy_tag_catalog(
+    manager: tauri::State<'_, VaultManager>,
+) -> Result<usize, String> {
+    let manager = manager.inner().clone();
+    run_blocking(
+        move || manager.import_legacy_tag_catalog(),
+        "импортировать старые теги",
+    )
+    .await
+}
+
 /// Создаём тег без привязки к записи.
 #[tauri::command]
 pub async fn create_tag_catalog(

@@ -1,4 +1,5 @@
 use std::{
+    collections::{BTreeMap, HashSet},
     path::PathBuf,
     sync::{Arc, Mutex, MutexGuard, RwLock, RwLockReadGuard, RwLockWriteGuard},
     thread,
@@ -870,9 +871,64 @@ impl VaultManager {
             affected += 1;
         }
         self.repository
-            .apply_tag_change(&replacements, None, Some(&request.id))?
+            .apply_tag_change(&replacements, None, Some(&request.id))?;
         Ok(affected)
     }
+
+    /// Импортируем старые теги из payload записей, сохраняя исходные ID и палитру.
+    /// Повторный запуск безопасен: уже существующие ID не перезаписываются.
+    pub fn import_legacy_tag_catalog(&self) -> Result<usize> {
+        let _transition = self.lock_session_transition()?;
+        let master_key = self.active_master_key()?;
+        let existing_ids: HashSet<String> = self
+            .repository
+            .list_tags()?
+            .into_iter()
+            .map(|tag| tag.id)
+            .collect();
+        let mut legacy_tags = BTreeMap::<String, CredentialTagDto>::new();
+
+        for encrypted_entry in self.repository.list_entries()? {
+            let record = decrypt_credential(&master_key, encrypted_entry)?;
+            for tag in record.payload.tags {
+                if existing_ids.contains(&tag.id) {
+                    continue;
+                }
+                validate_catalog_tag(&tag)?;
+                if let Some(existing) = legacy_tags.get(&tag.id) {
+                    ensure!(
+                        legacy_tags_match(existing, &tag),
+                        "У старого тега с ID {} обнаружены разные названия или цвета в записях",
+                        tag.id
+                    );
+                } else {
+                    legacy_tags.insert(tag.id.clone(), tag);
+                }
+            }
+        }
+
+        if legacy_tags.is_empty() {
+            return Ok(0);
+        }
+
+        let timestamp = current_unix_timestamp()?;
+        let mut encrypted_tags = Vec::with_capacity(legacy_tags.len());
+        for tag in legacy_tags.into_values() {
+            let plaintext = Zeroizing::new(serde_json::to_vec(&tag)?);
+            let encrypted_payload =
+                crypto::encrypt(&master_key, plaintext.as_slice(), &tag_aad(&tag.id))?;
+            encrypted_tags.push(EncryptedTag {
+                id: tag.id,
+                encrypted_payload,
+                payload_version: TAG_PAYLOAD_VERSION,
+                created_at: timestamp,
+                updated_at: timestamp,
+            });
+        }
+
+        self.repository.insert_tags_if_missing(&encrypted_tags)
+    }
+
     /// Создаём запись с независимым DEK. В SQLite попадают только конверты и технические поля.
     pub fn create_credential(
         &self,
@@ -1199,6 +1255,15 @@ fn decrypt_category(
         created_at: category.created_at,
         updated_at: category.updated_at,
     })
+}
+
+/// Сравниваем старые копии одного ID, чтобы не импортировать неоднозначные данные.
+fn legacy_tags_match(left: &CredentialTagDto, right: &CredentialTagDto) -> bool {
+    left.id == right.id
+        && left.name == right.name
+        && left.text_color == right.text_color
+        && left.background_color == right.background_color
+        && left.border_color == right.border_color
 }
 
 /// AAD отделяет ciphertext каждого глобального тега.
@@ -1646,6 +1711,93 @@ mod tests {
             title_style: Default::default(),
             favorite: false,
         }
+    }
+
+    #[test]
+    fn legacy_tags_are_imported_once_with_original_ids_and_styles() -> Result<()> {
+        let directory = create_test_directory()?;
+        let manager = VaultManager::initialize(directory.path.clone())?;
+        manager.create_vault(create_request())?;
+
+        let legacy_tag = crate::core::dto::CredentialTagDto {
+            id: "legacy-tag-0001".to_owned(),
+            name: "Imported Finance".to_owned(),
+            text_color: "#ffffff".to_owned(),
+            background_color: "#263b5b".to_owned(),
+            border_color: "#4c78b8".to_owned(),
+        };
+
+        let mut first_payload = sample_credential("Legacy entry one", "legacy-secret-one");
+        first_payload.tags = vec![legacy_tag.clone()];
+        manager.create_credential(CreateCredentialRequestDto {
+            payload: first_payload,
+        })?;
+
+        let mut second_payload = sample_credential("Legacy entry two", "legacy-secret-two");
+        second_payload.tags = vec![legacy_tag.clone()];
+        manager.create_credential(CreateCredentialRequestDto {
+            payload: second_payload,
+        })?;
+
+        assert_eq!(manager.import_legacy_tag_catalog()?, 1);
+        assert_eq!(manager.import_legacy_tag_catalog()?, 0);
+
+        let catalog = manager.list_tag_catalog()?;
+        assert_eq!(catalog.len(), 1);
+        assert_eq!(catalog[0].id, legacy_tag.id);
+        assert_eq!(catalog[0].name, legacy_tag.name);
+        assert_eq!(catalog[0].text_color, legacy_tag.text_color);
+        assert_eq!(catalog[0].background_color, legacy_tag.background_color);
+        assert_eq!(catalog[0].border_color, legacy_tag.border_color);
+
+        let encrypted = manager.repository.list_tags()?;
+        assert_eq!(encrypted.len(), 1);
+        assert!(
+            !String::from_utf8_lossy(&encrypted[0].encrypted_payload)
+                .contains("Imported Finance")
+        );
+
+        manager.lock_vault()?;
+        assert!(manager.import_legacy_tag_catalog().is_err());
+
+        Ok(())
+    }
+
+    #[test]
+    fn legacy_tag_import_rejects_conflicting_copies_without_partial_insert() -> Result<()> {
+        let directory = create_test_directory()?;
+        let manager = VaultManager::initialize(directory.path.clone())?;
+        manager.create_vault(create_request())?;
+
+        let first_tag = crate::core::dto::CredentialTagDto {
+            id: "legacy-tag-conflict".to_owned(),
+            name: "Finance".to_owned(),
+            text_color: "#ffffff".to_owned(),
+            background_color: "#263b5b".to_owned(),
+            border_color: "#4c78b8".to_owned(),
+        };
+        let mut first_payload = sample_credential("Legacy conflict one", "secret-one");
+        first_payload.tags = vec![first_tag];
+        manager.create_credential(CreateCredentialRequestDto {
+            payload: first_payload,
+        })?;
+
+        let mut second_payload = sample_credential("Legacy conflict two", "secret-two");
+        second_payload.tags = vec![crate::core::dto::CredentialTagDto {
+            id: "legacy-tag-conflict".to_owned(),
+            name: "Different name".to_owned(),
+            text_color: "#ffffff".to_owned(),
+            background_color: "#263b5b".to_owned(),
+            border_color: "#4c78b8".to_owned(),
+        }];
+        manager.create_credential(CreateCredentialRequestDto {
+            payload: second_payload,
+        })?;
+
+        assert!(manager.import_legacy_tag_catalog().is_err());
+        assert!(manager.list_tag_catalog()?.is_empty());
+
+        Ok(())
     }
 
     #[test]

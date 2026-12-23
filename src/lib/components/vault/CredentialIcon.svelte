@@ -1,4 +1,6 @@
 <script lang="ts">
+  import IconGlyph from "$lib/components/vault/IconGlyph.svelte";
+
   type Props = {
     icon: string;
     iconUrl: string;
@@ -38,7 +40,7 @@
       onerror={() => imageFailed = true}
     />
   {:else}
-    <span>{icon || initials}</span>
+    <IconGlyph icon={icon || initials} color={iconColor} size={22}/>
   {/if}
 </div>
 

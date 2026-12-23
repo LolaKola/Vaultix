@@ -6,6 +6,7 @@
   import VaultAccess from "$lib/features/auth/VaultAccess.svelte";
   import QuickAccess from "$lib/features/tray/QuickAccess.svelte";
   import IconPicker from "$lib/features/vault/IconPicker.svelte";
+  import IconGlyph from "$lib/components/vault/IconGlyph.svelte";
   import Button from "$lib/components/ui/Button.svelte";
   import IconButton from "$lib/components/ui/IconButton.svelte";
   import Input from "$lib/components/ui/Input.svelte";
@@ -1279,11 +1280,11 @@
       <Input id="new-entry-website" name="website" autocomplete="url" type="text" bind:value={newWebsite} label="Веб-сайт / адрес" class="form-label" placeholder="https://example.com" maxLength={2048}/>
       <div class="entry-icon-picker">
         <span class="form-label">Иконка записи</span>
-        <IconPicker value={newIcon} onChange={(icon) => newIcon = icon}/>
+        <IconPicker value={newIcon} iconColor={iconColor} onChange={(icon) => newIcon = icon}/>
         <div class="icon-color-control">
           <label for="new-entry-icon-color">Цвет символа</label>
           <input id="new-entry-icon-color" type="color" bind:value={iconColor}/>
-          <span class="icon-color-preview" style:color={iconColor}>{newIcon}</span>
+          <IconGlyph class="icon-color-preview" icon={newIcon} color={iconColor} size={24}/>
         </div>
       </div>
       <Input id="new-entry-icon-url" name="iconUrl" autocomplete="url" type="url" bind:value={newIconUrl} label="URL собственной иконки (необязательно)" class="form-label" placeholder="https://example.com/icon.png" maxLength={2048}/>

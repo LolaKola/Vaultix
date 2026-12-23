@@ -1468,7 +1468,7 @@ mod tests {
         security::secure_memory::SecretString,
     };
 
-    use super::{validate_credential_payload, RECORD_PAYLOAD_VERSION, VaultManager};
+    use super::{RECORD_PAYLOAD_VERSION, VaultManager, validate_credential_payload};
 
     struct TestDirectory {
         path: PathBuf,
@@ -1793,10 +1793,7 @@ mod tests {
 
         let encrypted = manager.repository.list_tags()?;
         assert_eq!(encrypted.len(), 1);
-        assert!(
-            !String::from_utf8_lossy(&encrypted[0].encrypted_payload)
-                .contains("Imported Finance")
-        );
+        assert!(!String::from_utf8_lossy(&encrypted[0].encrypted_payload).contains("Imported Finance"));
 
         manager.lock_vault()?;
         assert!(manager.import_legacy_tag_catalog().is_err());

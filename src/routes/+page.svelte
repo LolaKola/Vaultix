@@ -173,7 +173,12 @@
         </div>
 
         {#if appState.activeSection === "overview"}
-          <DashboardStats totalEntries={vaultState.entries.length} {favoriteCount}/>
+          <DashboardStats
+            totalEntries={vaultState.entries.length}
+            {favoriteCount}
+            onAddEntry={() => (appState.showCreateModal = true)}
+            onOpenGenerator={() => selectSection("generator")}
+          />
         {/if}
 
         <VaultLayout

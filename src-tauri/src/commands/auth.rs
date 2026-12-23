@@ -39,7 +39,11 @@ pub async fn unlock_vault(
 ) -> Result<VaultRuntimeStatusDto, String> {
     let manager = manager.inner().clone();
 
-    run_blocking(move || manager.unlock_vault(request), "разблокировать хранилище").await
+    run_blocking(
+        move || manager.unlock_vault(request),
+        "разблокировать хранилище",
+    )
+    .await
 }
 
 /// Закрываем Vault и удаляем Master Key из активной сессии.

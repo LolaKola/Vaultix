@@ -41,7 +41,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: |
-            . -> target
+            src-tauri -> target
 
       - name: Install frontend dependencies
         run: npm ci

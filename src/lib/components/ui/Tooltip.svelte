@@ -18,8 +18,8 @@
 <style>
   .ui-tooltip-host { position: relative; display: inline-flex; min-width: 0; }
   .ui-tooltip-content {
-    position: absolute; z-index: 50; left: 50%; bottom: calc(100% + 7px);
-    width: max-content; max-width: 220px; padding: 6px 8px;
+    position: absolute; z-index: 160; left: 50%; bottom: calc(100% + 7px);
+    width: max-content; max-width: min(220px, calc(100vw - 24px)); padding: 6px 8px; white-space: normal;
     color: #e8edf5; background: #303a49; border: 1px solid var(--vx-border-strong);
     border-radius: 6px; box-shadow: 0 8px 20px rgba(0,0,0,.24);
     opacity: 0; pointer-events: none; transform: translate(-50%, 3px);

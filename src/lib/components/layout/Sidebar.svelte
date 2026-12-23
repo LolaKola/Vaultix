@@ -28,7 +28,7 @@
   const SIDEBAR_STORAGE_KEY = "vaultix.ui.sidebar-width.v1";
   const SIDEBAR_MIN_WIDTH = 68;
   const SIDEBAR_MAX_WIDTH = 360;
-  const SIDEBAR_COMPACT_WIDTH = 220;
+  const SIDEBAR_COMPACT_WIDTH = 80;
 
   let sidebarWidth = $state(264);
   let isResizing = $state(false);
@@ -275,6 +275,7 @@
   .sidebar-compact .nav-icon { width:22px; height:22px; }
   .sidebar-compact .sidebar-bottom { padding:9px 7px; }
   .sidebar-compact .vault-status { justify-content:center; padding:9px 0; }
+  .sidebar-compact .status-indicator { display:none !important; }
   .sidebar-compact .profile-button { justify-content:center; padding:8px 0; }
   .sidebar-category-heading { display:flex; align-items:center; justify-content:space-between; margin:17px 0 7px; }
   .sidebar-category-heading .sidebar-label { margin:0; }

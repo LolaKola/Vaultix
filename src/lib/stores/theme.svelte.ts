@@ -20,6 +20,162 @@ export const themeStudioState = $state<{
   initialized: false
 });
 
+export type ThemeEffectPreset =
+  | "auto" | "none" | "snow" | "sun-dust" | "petals" | "leaves"
+  | "embers" | "sparkles" | "aurora" | "orbs" | "bubbles" | "neon" | "matrix"
+  | "fireflies" | "pixel-dust";
+export type ThemeEffectIntensity = "low" | "balanced" | "high";
+export type ActiveThemeEffect = Exclude<ThemeEffectPreset, "auto">;
+
+const THEME_EFFECTS_STORAGE_KEY = "vaultix.ui.effects.v1";
+const THEME_EFFECT_PRESETS: readonly ThemeEffectPreset[] = [
+  "auto", "none", "snow", "sun-dust", "petals", "leaves",
+  "embers", "sparkles", "aurora", "orbs", "bubbles", "neon", "matrix", "fireflies", "pixel-dust"
+];
+
+export const themeEffectsState = $state<{
+  enabled: boolean;
+  preset: ThemeEffectPreset;
+  intensity: ThemeEffectIntensity;
+  initialized: boolean;
+}>({
+  enabled: true,
+  preset: "auto",
+  intensity: "low",
+  initialized: false
+});
+
+function persistThemeEffectsPreferences(): void {
+  if (typeof window === "undefined") return;
+
+  try {
+    window.localStorage.setItem(THEME_EFFECTS_STORAGE_KEY, JSON.stringify({
+      enabled: themeEffectsState.enabled,
+      preset: themeEffectsState.preset,
+      intensity: themeEffectsState.intensity
+    }));
+  } catch {
+    // Недоступность localStorage не должна отключать текущую тему или настройки Vault.
+  }
+}
+
+/** Восстанавливаем параметры анимаций отдельно от выбранной цветовой темы. */
+export function initializeThemeEffectsPreferences(): void {
+  if (themeEffectsState.initialized || typeof window === "undefined") return;
+
+  try {
+    const raw = window.localStorage.getItem(THEME_EFFECTS_STORAGE_KEY);
+    if (raw) {
+      const parsed: unknown = JSON.parse(raw);
+      if (parsed && typeof parsed === "object") {
+        const preferences = parsed as {
+          enabled?: unknown;
+          preset?: unknown;
+          intensity?: unknown;
+        };
+
+        if (typeof preferences.enabled === "boolean") {
+          themeEffectsState.enabled = preferences.enabled;
+        }
+        if (
+          typeof preferences.preset === "string" &&
+          THEME_EFFECT_PRESETS.includes(preferences.preset as ThemeEffectPreset)
+        ) {
+          themeEffectsState.preset = preferences.preset as ThemeEffectPreset;
+        }
+        if (
+          preferences.intensity === "low" ||
+          preferences.intensity === "balanced" ||
+          preferences.intensity === "high"
+        ) {
+          themeEffectsState.intensity = preferences.intensity;
+        }
+      }
+    }
+  } catch {
+    // При повреждённом JSON используем лёгкие безопасные значения по умолчанию.
+    themeEffectsState.enabled = true;
+    themeEffectsState.preset = "auto";
+    themeEffectsState.intensity = "low";
+  }
+
+  themeEffectsState.initialized = true;
+}
+
+export function setThemeEffectsEnabled(enabled: boolean): void {
+  themeEffectsState.enabled = enabled;
+  persistThemeEffectsPreferences();
+}
+
+export function setThemeEffectPreset(preset: ThemeEffectPreset): void {
+  if (!THEME_EFFECT_PRESETS.includes(preset)) return;
+  themeEffectsState.preset = preset;
+  persistThemeEffectsPreferences();
+}
+
+export function setThemeEffectIntensity(intensity: ThemeEffectIntensity): void {
+  if (intensity !== "low" && intensity !== "balanced" && intensity !== "high") return;
+  themeEffectsState.intensity = intensity;
+  persistThemeEffectsPreferences();
+}
+
+// Для каждой встроенной темы задан свой характер фоновой анимации.
+const THEME_EFFECT_BY_THEME: Record<string, Exclude<ActiveThemeEffect, "none">> = {
+  "white": "bubbles",
+  "black": "orbs",
+  "gray": "bubbles",
+  "dark-gray": "orbs",
+  "max-black": "orbs",
+  "green": "fireflies",
+  "red": "embers",
+  "orange": "embers",
+  "purple": "aurora",
+  "pink": "petals",
+  "blue-purple-gradient": "aurora",
+  "sunset-gradient": "sun-dust",
+  "ocean-gradient": "bubbles",
+  "fire-gradient": "embers",
+  "aurora-gradient": "aurora",
+  "neon": "matrix",
+  "neon-light": "sparkles",
+  "morph": "bubbles",
+  "glass": "aurora",
+  "glass-panel": "bubbles",
+  "glass-morphism": "aurora",
+  "psychedelic": "orbs",
+  "summer": "sun-dust",
+  "winter": "snow",
+  "halloween": "embers",
+  "christmas": "sparkles",
+  "spring": "petals",
+  "autumn": "leaves",
+  "gta6": "neon",
+  "minecraft": "pixel-dust",
+  "terraria": "fireflies",
+  "cyberpunk-2077": "matrix",
+  "retro-gaming": "pixel-dust",
+  "fantasy-rpg": "fireflies",
+  "sci-fi-future": "aurora",
+  "matrix": "matrix",
+  "vaporwave": "orbs",
+  "minimalist": "bubbles",
+  "high-contrast": "pixel-dust",
+  "pastel-dreams": "petals",
+  "industrial": "embers",
+  "nature": "fireflies",
+  "nord": "snow",
+  "dracula": "embers",
+  "solarized": "sun-dust"
+};
+
+export function getActiveThemeEffect(): ActiveThemeEffect {
+  if (themeEffectsState.preset !== "auto") return themeEffectsState.preset;
+  return THEME_EFFECT_BY_THEME[themeState.selectedId] ?? "orbs";
+}
+
+let themeTransitionTimer: number | undefined;
+
+
 function persistThemeStudioPreferences(): void {
   if (typeof window === "undefined") return;
 
@@ -94,6 +250,15 @@ export function applyTheme(themeId: string): void {
   if (typeof document === "undefined") return;
 
   const root = document.documentElement;
+  const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+  if (themeState.initialized && !reduceMotion) {
+    root.classList.add("theme-transitioning");
+    if (themeTransitionTimer !== undefined) window.clearTimeout(themeTransitionTimer);
+    themeTransitionTimer = window.setTimeout(() => {
+      root.classList.remove("theme-transitioning");
+      themeTransitionTimer = undefined;
+    }, 620);
+  }
   root.dataset.theme = theme.id;
   root.dataset.themeMode = theme.mode;
 
@@ -161,6 +326,7 @@ export function initializeTheme(): void {
   }
 
   initializeThemeStudioPreferences();
+  initializeThemeEffectsPreferences();
   applyTheme(storedTheme);
   themeState.initialized = true;
 }

@@ -66,7 +66,8 @@ button { -webkit-tap-highlight-color:transparent; }
 .demo-indicator { color:var(--vx-accent) !important; background:var(--vx-accent-soft) !important; border-color:var(--vx-border) !important; }
 .demo-warning { color:var(--vx-text-secondary) !important; background:var(--vx-accent-soft) !important; border-color:var(--vx-border) !important; }
 .demo-warning strong { color:var(--vx-text) !important; }
-.details-panel,.entries-panel { overflow:hidden; }
+.details-panel { overflow:hidden; }
+.entries-panel { overflow:visible !important; }
 .settings-group { border-color:var(--vx-border) !important; }
 .settings-group-icon { color:var(--vx-accent) !important; background:var(--vx-accent-soft) !important; }
 .settings-value { color:var(--vx-accent) !important; }
@@ -315,4 +316,120 @@ button.dashboard-metric-card:hover { border-color:var(--vx-accent); background:v
 }
 @media(max-width:720px) {
   .sidebar-resize-handle { display:none; }
+}
+
+
+/* Фоновый слой декоративных эффектов не перекрывает навигацию и рабочие панели. */
+.app-shell { position:relative; isolation:isolate; }
+.app-shell > :not(.theme-effects-layer) { position:relative; z-index:1; }
+
+/* Короткий переход палитры запускается только при ручной смене темы. */
+:root.theme-transitioning body,
+:root.theme-transitioning .app-shell,
+:root.theme-transitioning .sidebar,
+:root.theme-transitioning .topbar,
+:root.theme-transitioning .main-area,
+:root.theme-transitioning .page-content,
+:root.theme-transitioning .stat-card,
+:root.theme-transitioning .entries-panel,
+:root.theme-transitioning .details-panel,
+:root.theme-transitioning .settings-card,
+:root.theme-transitioning .security-settings-card,
+:root.theme-transitioning .theme-studio,
+:root.theme-transitioning .theme-effects-settings,
+:root.theme-transitioning .nav-item,
+:root.theme-transitioning .entry-row,
+:root.theme-transitioning button,
+:root.theme-transitioning input,
+:root.theme-transitioning select,
+:root.theme-transitioning textarea {
+  transition:
+    background-color 520ms cubic-bezier(.2,.75,.25,1),
+    color 520ms cubic-bezier(.2,.75,.25,1),
+    border-color 520ms cubic-bezier(.2,.75,.25,1),
+    box-shadow 520ms cubic-bezier(.2,.75,.25,1) !important;
+}
+
+/* Единый отклик на наведение и нажатие интерактивных элементов. */
+.nav-item,
+.icon-button,
+.mini-action,
+.settings-link,
+.theme-favorite-button,
+.theme-filters button,
+.security-toggle,
+.category-add-button {
+  transition:
+    color 170ms ease,
+    background-color 170ms ease,
+    border-color 170ms ease,
+    box-shadow 170ms ease,
+    transform 170ms ease;
+}
+button:not(:disabled):active { transform:scale(.98); }
+
+@keyframes vaultix-settings-enter {
+  from { opacity:0; transform:translateY(8px); }
+  to { opacity:1; transform:translateY(0); }
+}
+.settings-card,
+.security-settings-card,
+.theme-effects-settings {
+  animation:vaultix-settings-enter 260ms cubic-bezier(.2,.75,.25,1) both;
+}
+
+@media(prefers-reduced-motion:reduce) {
+  :root.theme-transitioning body,
+  :root.theme-transitioning .app-shell,
+  :root.theme-transitioning .sidebar,
+  :root.theme-transitioning .topbar,
+  :root.theme-transitioning .main-area,
+  :root.theme-transitioning .page-content,
+  :root.theme-transitioning .stat-card,
+  :root.theme-transitioning .entries-panel,
+  :root.theme-transitioning .details-panel,
+  :root.theme-transitioning .settings-card,
+  :root.theme-transitioning button,
+  :root.theme-transitioning input,
+  :root.theme-transitioning select,
+  :root.theme-transitioning textarea {
+    transition:none !important;
+  }
+  .settings-card,
+  .security-settings-card,
+  .theme-effects-settings {
+    animation:none !important;
+  }
+  button:not(:disabled):active { transform:none; }
+}
+
+
+/* Подсказки панели записей рисуются поверх таблицы и соседних карточек. */
+.entries-panel .panel-heading {
+  position:relative;
+  z-index:4;
+}
+.entries-panel .panel-tools {
+  position:relative;
+  z-index:5;
+}
+.entries-panel .ui-tooltip-host {
+  z-index:6;
+}
+.entries-panel .ui-tooltip-host:hover,
+.entries-panel .ui-tooltip-host:focus-within {
+  z-index:20;
+}
+
+/* Подсказки верхней панели не обрезаются кнопками и соседними элементами. */
+.topbar,
+.topbar-actions {
+  overflow:visible;
+}
+.topbar-actions .ui-tooltip-host {
+  z-index:8;
+}
+.topbar-actions .ui-tooltip-host:hover,
+.topbar-actions .ui-tooltip-host:focus-within {
+  z-index:20;
 }

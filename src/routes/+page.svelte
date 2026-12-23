@@ -20,6 +20,8 @@
   import NotificationHost from "$lib/components/feedback/NotificationHost.svelte";
   import BackupManager from "$lib/features/backups/BackupManager.svelte";
   import ThemeStudio from "$lib/features/settings/ThemeStudio.svelte";
+  import ThemeEffectsSettings from "$lib/features/settings/ThemeEffectsSettings.svelte";
+  import ThemeEffects from "$lib/components/layout/ThemeEffects.svelte";
   import { APP_NAVIGATION, type AppSection } from "$lib/types/app";
   import { appState, notify } from "$lib/stores/app.svelte";
   import {
@@ -1002,6 +1004,7 @@
   <VaultAccess onAuthenticated={handleVaultAuthenticated} />
 {:else}
   <div class="app-shell">
+  <ThemeEffects />
   <Sidebar
     activeSection={appState.activeSection}
     entries={vaultState.entries}
@@ -1140,16 +1143,28 @@
         />
       {:else if appState.activeSection === "generator"}
         <PasswordGenerator />
-      {:else if appState.activeSection === "security"}
+      {:else if appState.activeSection === "settings" || appState.activeSection === "security"}
         <div class="page-heading">
           <div>
-            <div class="eyebrow"><span class="eyebrow-dot"></span> ЗАЩИТА</div>
-            <h1>Безопасность</h1>
-            <p>Настройка времени сессии и очистки скопированных секретов.</p>
+            <div class="eyebrow"><span class="eyebrow-dot"></span> ПРИЛОЖЕНИЕ</div>
+            <h1>Настройки</h1>
+            <p>Персонализация, эффекты оформления и защита Vaultix.</p>
           </div>
         </div>
 
+        <ThemeStudio />
+        <ThemeEffectsSettings />
+
         <section class="security-settings-card">
+          <div class="settings-group">
+            <div class="settings-group-icon">
+              <svg viewBox="0 0 24 24"><path d="M12 3 20 6v5c0 5-3.4 8.5-8 10-4.6-1.5-8-5-8-10V6l8-3Z"/></svg>
+            </div>
+            <div>
+              <strong>Безопасность</strong>
+              <span>Параметры блокировки и защиты Vault</span>
+            </div>
+          </div>
           <div class="security-settings-heading">
             <div class="feature-icon green">
               <svg viewBox="0 0 24 24"><path d="M12 3 20 6v5c0 5-3.4 8.5-8 10-4.6-1.5-8-5-8-10V6l8-3Z"/><path d="m9 12 2 2 4-4"/></svg>
@@ -1214,29 +1229,10 @@
             </Button>
           </div>
         </section>
-      {:else if appState.activeSection === "settings"}
-        <div class="page-heading">
-          <div>
-            <div class="eyebrow"><span class="eyebrow-dot"></span> ПРИЛОЖЕНИЕ</div>
-            <h1>Настройки</h1>
-            <p>Персонализация и конфигурация Vaultix.</p>
-          </div>
-        </div>
 
-        <ThemeStudio />
+        <BackupManager onRestoreComplete={handleBackupRestored} />
 
-        <section class="settings-card">
-          <div class="settings-group">
-            <div class="settings-group-icon">
-              <svg viewBox="0 0 24 24"><path d="M12 3 20 6v5c0 5-3.4 8.5-8 10-4.6-1.5-8-5-8-10V6l8-3Z"/></svg>
-            </div>
-            <div>
-              <strong>Безопасность</strong>
-              <span>Параметры блокировки и защиты</span>
-            </div>
-            <button class="settings-link" type="button" onclick={() => selectSection("security")}>Настроить</button>
-          </div>
-
+        <section class="settings-card settings-about-card">
           <div class="settings-group">
             <div class="settings-group-icon">
               <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>
@@ -1248,8 +1244,6 @@
             <span class="settings-value">{appState.backend.appInfo ? `v${appState.backend.appInfo.version}` : "v0.1.0"}</span>
           </div>
         </section>
-        <BackupManager onRestoreComplete={handleBackupRestored} />
-
       {/if}
     </div>
   </main>

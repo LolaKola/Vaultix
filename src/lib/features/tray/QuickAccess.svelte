@@ -8,14 +8,15 @@
     getSecuritySettings,
     getVaultStatus,
     lockVault,
-    listCredentials,
+    listCredentialSummaries,
+    getCredential,
     recordUserActivity,
     showMainWindow,
     unlockVault
   } from "$lib/services/commands";
   import type {
     CredentialPayloadDto,
-    CredentialRecordDto,
+    CredentialSummaryDto,
     VaultRuntimeStatusDto
   } from "$lib/types/ipc";
   import { copySecretToClipboard } from "$lib/services/clipboard.service";
@@ -29,7 +30,7 @@
   let entryTitle = $state("");
   let entryUsername = $state("");
   let generatedPassword = $state("");
-  let credentials = $state<CredentialRecordDto[]>([]);
+  let credentials = $state<CredentialSummaryDto[]>([]);
   let credentialSearch = $state("");
   let credentialFilter = $state<"all" | "favorites">("all");
   let isLoadingCredentials = $state(false);
@@ -150,7 +151,7 @@
     const requestId = ++credentialRequestId;
     isLoadingCredentials = true;
     try {
-      const result = await listCredentials();
+      const result = await listCredentialSummaries();
       // Не применяем устаревший ответ после блокировки или повторного запроса.
       if (requestId === credentialRequestId && vaultUnlocked) credentials = result;
     } catch (error: unknown) {
@@ -171,10 +172,17 @@
     return labels[recordType] ?? "Запись";
   }
 
-  async function copySavedCredentialPassword(credential: CredentialRecordDto): Promise<void> {
-    if (!vaultUnlocked || !credential.password) return;
+  async function copySavedCredentialPassword(credential: CredentialSummaryDto): Promise<void> {
+    if (!vaultUnlocked) return;
     try {
-      const result = await copySecretToClipboard(credential.password, clipboardClearSeconds, false);
+      // Секрет загружается только по запросу копирования, а не для всего списка.
+      const record = await getCredential(credential.id);
+      if (!vaultUnlocked) return;
+      if (!record.password) {
+        setMessage("В этой записи нет пароля для копирования", true);
+        return;
+      }
+      const result = await copySecretToClipboard(record.password, clipboardClearSeconds, false);
       setMessage(
         result.ownershipGuarded
           ? `Пароль «${credential.title}» скопирован. Очистка через ${result.clearAfterSeconds} сек.`
@@ -375,9 +383,9 @@
       <input class="quick-text-input" type="search" bind:value={credentialSearch}
         placeholder="Поиск по названию, логину, сайту..." aria-label="Поиск сохранённых записей" />
       <div class="quick-filter-row" aria-label="Фильтр записей">
-        <button type="button" class:active={credentialFilter === "all"}
+        <button type="button" class={{ active: credentialFilter === "all" }}
           onclick={() => (credentialFilter = "all")}>Все ({credentials.length})</button>
-        <button type="button" class:active={credentialFilter === "favorites"}
+        <button type="button" class={{ active: credentialFilter === "favorites" }}
           onclick={() => (credentialFilter = "favorites")}>
           Избранное ({credentials.filter((credential) => credential.favorite).length})
         </button>
@@ -396,7 +404,7 @@
             <article class="quick-credential">
               <div class="quick-credential-copy">
                 <div class="quick-credential-title">
-                  <IconGlyph icon={credential.icon || "🔐"} color={credential.iconColor || "#f4f7fb"} size={18} class="quick-credential-icon" />
+                  <IconGlyph icon={credential.icon || "🔐"} color={credential.iconColor || "#f4f7fb"} size={18} />
                   <strong title={credential.title}>{credential.title}</strong>
                   {#if credential.favorite}<span class="quick-favorite" aria-label="Избранное">★</span>{/if}
                 </div>
@@ -525,7 +533,6 @@
   .quick-credential-copy { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 4px; }
   .quick-credential-title { display: flex; align-items: center; min-width: 0; gap: 6px; }
   .quick-credential-title strong { overflow: hidden; color: #e9f0fa; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
-  .quick-credential-icon { flex: 0 0 auto; font-size: 13px; }
   .quick-favorite { color: #f0c66c; font-size: 11px; }
   .quick-credential-meta, .quick-credential-category { overflow: hidden; color: #8c9eb4; font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
   .quick-credential-category { color: #6f8fb8; font-size: 8px; }

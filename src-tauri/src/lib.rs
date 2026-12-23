@@ -101,6 +101,7 @@ pub fn run() -> tauri::Result<()> {
             commands::vault::get_vault_status,
             commands::passwords::create_credential,
             commands::passwords::list_credentials,
+            commands::passwords::list_credential_summaries,
             commands::passwords::get_credential,
             commands::passwords::update_credential,
             commands::passwords::delete_credential,

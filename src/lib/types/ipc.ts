@@ -82,6 +82,20 @@ export type CredentialRecordDto = CredentialPayloadDto & {
   updatedAt: number;
 };
 
+export type CredentialSummaryDto = {
+  id: string;
+  recordType: CredentialRecordType;
+  title: string;
+  username: string;
+  website: string;
+  category: string;
+  icon: string;
+  iconColor: string;
+  favorite: boolean;
+  createdAt: number;
+  updatedAt: number;
+};
+
 export type SearchCredentialsRequestDto = {
   query: string;
 };

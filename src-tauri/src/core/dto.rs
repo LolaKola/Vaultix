@@ -135,6 +135,23 @@ pub struct CredentialRecordDto {
     pub payload: CredentialPayloadDto,
 }
 
+/// Метаданные записи для списков: не содержит пароль, заметки и другие секретные поля.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CredentialSummaryDto {
+    pub id: String,
+    pub record_type: String,
+    pub title: String,
+    pub username: String,
+    pub website: String,
+    pub category: String,
+    pub icon: String,
+    pub icon_color: String,
+    pub favorite: bool,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CreateCredentialRequestDto {

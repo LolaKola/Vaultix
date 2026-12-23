@@ -22,7 +22,7 @@ Quick Access is a separate Tauri WebviewWindow that loads the same built index.h
 The compact window supports:
 
 - Unlocking the Vault with the master password.
-- Browsing decrypted credential metadata while the Vault is unlocked, with local search across title, username, website, category and record type.
+- Browsing decrypted credential metadata while the Vault is unlocked through a dedicated summary IPC DTO that excludes passwords and notes; search covers title, username, website, category and record type.
 - Filtering the list to favorites and ordering records by most recently updated.
 - Copying a saved credential password through the configured clipboard protection service without revealing it in the list.
 - Refreshing the list when either window creates or changes a credential.

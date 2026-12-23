@@ -15,6 +15,7 @@ import type {
   CreateVaultRequestDto,
   CredentialPayloadDto,
   CredentialRecordDto,
+  CredentialSummaryDto,
   GeneratedPasswordDto,
   GeneratePasswordRequestDto,
   SearchCredentialsRequestDto,
@@ -33,6 +34,7 @@ type CommandResultMap = {
   generate_password: GeneratedPasswordDto;
   create_credential: CredentialRecordDto;
   list_credentials: CredentialRecordDto[];
+  list_credential_summaries: CredentialSummaryDto[];
   get_credential: CredentialRecordDto;
   update_credential: CredentialRecordDto;
   delete_credential: void;
@@ -161,6 +163,12 @@ export function createCredential(
 export function listCredentials(query = ""): Promise<CredentialRecordDto[]> {
   const request: SearchCredentialsRequestDto = { query };
   return invokeCommand("list_credentials", { request });
+}
+
+/// Получаем только несекретные поля для списков и виджетов.
+export function listCredentialSummaries(query = ""): Promise<CredentialSummaryDto[]> {
+  const request: SearchCredentialsRequestDto = { query };
+  return invokeCommand("list_credential_summaries", { request });
 }
 
 /// Получаем одну запись по случайному ID.

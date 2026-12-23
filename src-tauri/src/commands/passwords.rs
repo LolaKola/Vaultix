@@ -3,7 +3,7 @@ use anyhow::Result;
 use crate::{
     core::dto::{
         CreateCredentialRequestDto, CredentialIdRequestDto, CredentialRecordDto,
-        SearchCredentialsRequestDto, UpdateCredentialRequestDto,
+        CredentialSummaryDto, SearchCredentialsRequestDto, UpdateCredentialRequestDto,
     },
     vault::manager::VaultManager,
 };
@@ -39,6 +39,20 @@ pub async fn list_credentials(
 ) -> Result<Vec<CredentialRecordDto>, String> {
     let manager = manager.inner().clone();
     run_blocking(move || manager.list_credentials(request), "получить записи").await
+}
+
+/// Возвращаем безопасный список метаданных без паролей и заметок.
+#[tauri::command]
+pub async fn list_credential_summaries(
+    manager: tauri::State<'_, VaultManager>,
+    request: SearchCredentialsRequestDto,
+) -> Result<Vec<CredentialSummaryDto>, String> {
+    let manager = manager.inner().clone();
+    run_blocking(
+        move || manager.list_credential_summaries(request),
+        "получить метаданные записей",
+    )
+    .await
 }
 
 /// Получаем одну запись по ID.

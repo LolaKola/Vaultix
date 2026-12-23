@@ -1002,6 +1002,31 @@ impl VaultManager {
         Ok(records)
     }
 
+    /// Отдаём список метаданных без секретных полей для компактных представлений.
+    pub fn list_credential_summaries(
+        &self,
+        request: SearchCredentialsRequestDto,
+    ) -> Result<Vec<crate::core::dto::CredentialSummaryDto>> {
+        // Полные записи расшифровываются внутри защищённой операции, затем payload очищается при Drop.
+        let records = self.list_credentials(request)?;
+        Ok(records
+            .into_iter()
+            .map(|record| crate::core::dto::CredentialSummaryDto {
+                id: record.id,
+                record_type: record.payload.record_type.clone(),
+                title: record.payload.title.clone(),
+                username: record.payload.username.clone(),
+                website: record.payload.website.clone(),
+                category: record.payload.category.clone(),
+                icon: record.payload.icon.clone(),
+                icon_color: record.payload.icon_color.clone(),
+                favorite: record.payload.favorite,
+                created_at: record.created_at,
+                updated_at: record.updated_at,
+            })
+            .collect())
+    }
+
     /// Получаем одну запись по случайному идентификатору.
     pub fn get_credential(&self, request: CredentialIdRequestDto) -> Result<CredentialRecordDto> {
         let _operation = self.lock_operation()?;
@@ -1873,6 +1898,37 @@ mod tests {
             border_color: "#334455".to_owned(),
         });
         assert!(super::validate_credential_payload(&payload).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn credential_summaries_never_serialize_secret_fields() -> Result<()> {
+        let directory = create_test_directory()?;
+        let manager = VaultManager::initialize(directory.path.clone())?;
+        manager.create_vault(create_request())?;
+        manager.create_credential(CreateCredentialRequestDto {
+            payload: sample_credential("Widget safe summary", "summary-secret-value"),
+        })?;
+
+        let summaries = manager.list_credential_summaries(SearchCredentialsRequestDto {
+            query: "Widget safe".to_owned(),
+        })?;
+        assert_eq!(summaries.len(), 1);
+        assert_eq!(summaries[0].title, "Widget safe summary");
+
+        let serialized = serde_json::to_value(&summaries[0])?;
+        assert!(serialized.get("password").is_none());
+        assert!(serialized.get("notes").is_none());
+        assert!(!serialized.to_string().contains("summary-secret-value"));
+        assert!(!serialized.to_string().contains("private recovery note"));
+
+        manager.lock_vault()?;
+        assert!(manager
+            .list_credential_summaries(SearchCredentialsRequestDto {
+                query: String::new(),
+            })
+            .is_err());
+
         Ok(())
     }
 

@@ -194,6 +194,14 @@
       category: "Быстрый доступ",
       icon: "🔐",
       iconUrl: "",
+      tags: [],
+      titleStyle: {
+        bold: false,
+        italic: false,
+        underline: false,
+        color: "#f4f7fb",
+        background: "#1b2432"
+      },
       favorite: false
     };
 

@@ -13,7 +13,6 @@
     onCopyPassword: () => void;
     onEdit: () => void;
     onAction: (action: string) => void;
-    onFilter: () => void;
   };
 
   let {
@@ -25,8 +24,7 @@
     onCopyUsername,
     onCopyPassword,
     onEdit,
-    onAction,
-    onFilter
+    onAction
   }: Props = $props();
 
   let selectedEntry = $derived(
@@ -41,7 +39,6 @@
     bind:searchQuery
     {favoritesOnly}
     {onFavorite}
-    {onFilter}
   />
 
   <EntryDetails

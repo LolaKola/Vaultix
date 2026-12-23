@@ -11,7 +11,6 @@
     searchQuery?: string;
     favoritesOnly?: boolean;
     onFavorite: (entryId: string) => void;
-    onFilter: () => void;
   };
 
   let {
@@ -19,9 +18,23 @@
     selectedEntryId = $bindable(""),
     searchQuery = $bindable(""),
     favoritesOnly = false,
-    onFavorite,
-    onFilter
+    onFavorite
   }: Props = $props();
+
+  // Каталог строится из расшифрованных записей и не дублирует имена тегов.
+  let selectedTagName = $state("all");
+  let showTagFilter = $state(false);
+  let availableTags = $derived.by(() => {
+    const tags = new Map<string, string>();
+    for (const entry of entries) {
+      for (const tag of entry.tags ?? []) {
+        const normalized = tag.name.trim().toLocaleLowerCase();
+        if (normalized && !tags.has(normalized)) tags.set(normalized, tag.name.trim());
+      }
+    }
+    return Array.from(tags, ([value, label]) => ({ value, label }))
+      .sort((left, right) => left.label.localeCompare(right.label, "ru"));
+  });
 
   let filteredEntries = $derived.by(() => {
     const query = searchQuery.trim().toLowerCase();
@@ -34,7 +47,9 @@
         entry.website.toLowerCase().includes(query) ||
         entry.category.toLowerCase().includes(query);
 
-      return matchesSearch && (!favoritesOnly || entry.favorite);
+      const matchesTag = selectedTagName === "all" ||
+        (entry.tags ?? []).some((tag) => tag.name.toLocaleLowerCase() === selectedTagName);
+      return matchesSearch && matchesTag && (!favoritesOnly || entry.favorite);
     });
   });
 
@@ -58,11 +73,19 @@
     </div>
     <div class="panel-tools">
       <SearchInput bind:value={searchQuery} placeholder="Поиск..." ariaLabel="Поиск записей" shortcut="⌘ K" class="search-box"/>
-      <Tooltip text="Фильтры появятся после подключения каталога фильтрации">
-        <IconButton class="icon-button filter-button" title="Фильтр" ariaLabel="Фильтр записей" onclick={onFilter}>
+      <Tooltip text="Показать фильтрацию по тегам">
+        <IconButton class="icon-button filter-button" title="Фильтр" ariaLabel="Фильтр записей" onclick={() => showTagFilter = !showTagFilter}>
           <svg viewBox="0 0 24 24"><path d="M4 7h16M7 12h10m-7 5h4"/></svg>
         </IconButton>
       </Tooltip>
+      {#if showTagFilter && availableTags.length > 0}
+        <select class="tag-filter-select" bind:value={selectedTagName} aria-label="Фильтр по тегам">
+          <option value="all">Все теги</option>
+          {#each availableTags as tag (tag.value)}
+            <option value={tag.value}>{tag.label}</option>
+          {/each}
+        </select>
+      {/if}
     </div>
   </div>
 
@@ -128,4 +151,5 @@
 <style>
   .entry-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
   .entry-tags span { width: fit-content; padding: 2px 6px; border: 1px solid; border-radius: 999px; font-size: 8px; line-height: 1.4; }
+  .tag-filter-select { max-width: 150px; min-width: 100px; height: 32px; padding: 0 8px; border: 1px solid var(--vx-border); border-radius: 7px; color: var(--vx-text-secondary); background: var(--vx-panel, #1a202a); font: inherit; font-size: 10px; }
 </style>

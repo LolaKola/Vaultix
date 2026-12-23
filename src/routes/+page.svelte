@@ -638,7 +638,10 @@
       return;
     }
 
-    const tagCount = newTags.split(",").map((name) => name.trim()).filter(Boolean).length;
+    // Считаем уникальные имена, чтобы повтор одного тега не блокировал сохранение.
+    const tagCount = new Set(
+      newTags.split(",").map((name) => name.trim().toLocaleLowerCase()).filter(Boolean)
+    ).size;
     if (tagCount > 8) {
       notify("К одной записи можно добавить не более 8 тегов", "warning");
       return;
@@ -1008,7 +1011,7 @@
         <span class="form-label">Иконка записи</span>
         <div class="entry-icon-grid" role="group" aria-label="Выбор иконки">
           {#each iconOptions as icon (icon)}
-            <button type="button" class:active={newIcon === icon} aria-label={`Выбрать иконку ${icon}`} aria-pressed={newIcon === icon} onclick={() => newIcon = icon}>{icon}</button>
+            <button type="button" class={{ active: newIcon === icon }} aria-label={`Выбрать иконку ${icon}`} aria-pressed={newIcon === icon} onclick={() => newIcon = icon}>{icon}</button>
           {/each}
         </div>
       </div>

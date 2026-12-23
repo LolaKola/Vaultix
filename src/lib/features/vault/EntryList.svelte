@@ -121,7 +121,7 @@
           <span class="entry-name">
             <CredentialIcon class="entry-logo" icon={entry.icon ?? ""} iconUrl={entry.displayIconUrl || entry.iconUrl || ""} initials={entry.initials} color={entry.color} iconColor={entry.iconColor ?? "#f4f7fb"}/>
             <span class="entry-text">
-              <strong style:color={entry.titleStyle?.color ?? "#f4f7fb"} style:background-color={entry.titleStyle?.background ?? "transparent"} style:font-weight={entry.titleStyle?.bold ? "700" : "600"} style:font-style={entry.titleStyle?.italic ? "italic" : "normal"} style:text-decoration={entry.titleStyle?.underline ? "underline" : "none"} style:text-shadow={entry.titleStyle?.glow ? `0 0 7px ${entry.titleStyle.color}, 0 0 13px ${entry.titleStyle.color}` : "none"}>{entry.title}</strong>
+              <strong class="entry-title" style:color={entry.titleStyle?.color === "#f4f7fb" ? "var(--vx-text)" : entry.titleStyle?.color ?? "var(--vx-text)"} style:background-color={entry.titleStyle?.background === "#1b2432" ? "transparent" : entry.titleStyle?.background ?? "transparent"} style:font-weight={entry.titleStyle?.bold ? "700" : "600"} style:font-style={entry.titleStyle?.italic ? "italic" : "normal"} style:text-decoration={entry.titleStyle?.underline ? "underline" : "none"} style:text-shadow={entry.titleStyle?.glow ? `0 0 7px ${entry.titleStyle.color}, 0 0 13px ${entry.titleStyle.color}` : "none"}>{entry.title}</strong>
               <small>{entry.username}</small>
               {#if entry.tags?.length}
                 <span class="entry-tags">

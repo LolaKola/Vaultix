@@ -1,4 +1,4 @@
-import { DEFAULT_THEME_ID, THEMES, colorWithAlpha, getTheme } from "$lib/theme/themes";
+import { DEFAULT_THEME_ID, THEMES, THEME_GROUPS, colorWithAlpha, getTheme, type ThemeGroup } from "$lib/theme/themes";
 
 const STORAGE_KEY = "vaultix.ui.theme.v1";
 
@@ -6,6 +6,86 @@ export const themeState = $state({
   selectedId: DEFAULT_THEME_ID,
   initialized: false
 });
+export type ThemeStudioFilter = "Все темы" | "Избранные" | ThemeGroup;
+
+const THEME_STUDIO_STORAGE_KEY = "vaultix.ui.theme-studio.v1";
+
+export const themeStudioState = $state<{
+  activeGroup: ThemeStudioFilter;
+  favoriteIds: string[];
+  initialized: boolean;
+}>({
+  activeGroup: "Все темы",
+  favoriteIds: [],
+  initialized: false
+});
+
+function persistThemeStudioPreferences(): void {
+  if (typeof window === "undefined") return;
+
+  try {
+    window.localStorage.setItem(THEME_STUDIO_STORAGE_KEY, JSON.stringify({
+      activeGroup: themeStudioState.activeGroup,
+      favoriteIds: themeStudioState.favoriteIds
+    }));
+  } catch {
+    // Недоступность localStorage не мешает пользоваться темами в текущем окне.
+  }
+}
+
+export function initializeThemeStudioPreferences(): void {
+  if (themeStudioState.initialized || typeof window === "undefined") return;
+
+  try {
+    const raw = window.localStorage.getItem(THEME_STUDIO_STORAGE_KEY);
+    if (raw) {
+      const parsed: unknown = JSON.parse(raw);
+      if (parsed && typeof parsed === "object") {
+        const preferences = parsed as { activeGroup?: unknown; favoriteIds?: unknown };
+        const savedGroup = preferences.activeGroup;
+        if (
+          typeof savedGroup === "string" &&
+          (savedGroup === "Избранные" || (THEME_GROUPS as readonly string[]).includes(savedGroup))
+        ) {
+          themeStudioState.activeGroup = savedGroup as ThemeStudioFilter;
+        }
+
+        if (Array.isArray(preferences.favoriteIds)) {
+          themeStudioState.favoriteIds = Array.from(new Set(
+            preferences.favoriteIds.filter((id: unknown): id is string =>
+              typeof id === "string" && THEMES.some((theme) => theme.id === id)
+            )
+          ));
+        }
+      }
+    }
+  } catch {
+    // Повреждённые пользовательские настройки заменяются безопасными значениями по умолчанию.
+    themeStudioState.activeGroup = "Все темы";
+    themeStudioState.favoriteIds = [];
+  }
+
+  themeStudioState.initialized = true;
+}
+
+export function setThemeStudioGroup(group: ThemeStudioFilter): void {
+  themeStudioState.activeGroup = group;
+  persistThemeStudioPreferences();
+}
+
+export function toggleFavoriteTheme(themeId: string): void {
+  if (!THEMES.some((theme) => theme.id === themeId)) return;
+
+  themeStudioState.favoriteIds = themeStudioState.favoriteIds.includes(themeId)
+    ? themeStudioState.favoriteIds.filter((id) => id !== themeId)
+    : [...themeStudioState.favoriteIds, themeId];
+
+  persistThemeStudioPreferences();
+}
+
+export function isFavoriteTheme(themeId: string): boolean {
+  return themeStudioState.favoriteIds.includes(themeId);
+}
 
 export function applyTheme(themeId: string): void {
   const theme = getTheme(themeId);
@@ -80,6 +160,7 @@ export function initializeTheme(): void {
     // Используем стандартную тему, если хранилище настроек недоступно.
   }
 
+  initializeThemeStudioPreferences();
   applyTheme(storedTheme);
   themeState.initialized = true;
 }

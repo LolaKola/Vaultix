@@ -322,7 +322,7 @@ impl VaultManager {
         *current_settings = restored_settings;
 
         self.read_runtime_status()
-            .context("Не удалось получить статус восстановленного Vault")?
+            .context("Не удалось получить статус восстановленного Vault")
     }
 
     /// Возвращаем Master Key только если срок сессии ещё не истёк.

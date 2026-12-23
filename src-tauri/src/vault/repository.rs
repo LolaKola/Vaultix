@@ -685,15 +685,47 @@ impl VaultRepository {
 
 /// Изолированно десериализуем SQLite snapshot и проверяем текущую схему и quick_check.
 fn deserialize_snapshot(snapshot: &[u8]) -> Result<Connection> {
+    const SQLITE_HEADER_LENGTH: usize = 100;
+    const JOURNAL_READ_VERSION_OFFSET: usize = 18;
+    const JOURNAL_WRITE_VERSION_OFFSET: usize = 19;
+
     ensure!(
         !snapshot.is_empty() && snapshot.len() <= MAX_BACKUP_DATABASE_SIZE,
         "Размер SQLite snapshot некорректен"
     );
+    ensure!(
+        snapshot.len() >= SQLITE_HEADER_LENGTH && &snapshot[..16] == b"SQLite format 3\0",
+        "Резервная копия не содержит корректный заголовок SQLite"
+    );
+
+    // Online Backup копирует содержимое WAL-базы в единый snapshot,
+    // но сериализованный SQLite header может сохранить флаги WAL (2, 2).
+    // SQLite не открывает такой образ через deserialize(), поэтому переводим
+    // только временную очищаемую копию в rollback journal (1, 1).
+    // Зашифрованный .vxb и исходные байты snapshot остаются неизменными.
+    let mut normalized_snapshot = Zeroizing::new(snapshot.to_vec());
+    let journal_read_version = normalized_snapshot[JOURNAL_READ_VERSION_OFFSET];
+    let journal_write_version = normalized_snapshot[JOURNAL_WRITE_VERSION_OFFSET];
+
+    ensure!(
+        journal_read_version == journal_write_version && matches!(journal_read_version, 1 | 2),
+        "Заголовок SQLite содержит неподдерживаемый режим журналирования"
+    );
+
+    if journal_read_version == 2 {
+        normalized_snapshot[JOURNAL_READ_VERSION_OFFSET] = 1;
+        normalized_snapshot[JOURNAL_WRITE_VERSION_OFFSET] = 1;
+    }
 
     let mut connection = Connection::open_in_memory()
         .context("Не удалось создать SQLite memory DB для проверки резервной копии")?;
     connection
-        .deserialize_read_exact(MAIN_DB, Cursor::new(snapshot), snapshot.len(), false)
+        .deserialize_read_exact(
+            MAIN_DB,
+            Cursor::new(normalized_snapshot.as_slice()),
+            normalized_snapshot.len(),
+            false,
+        )
         .context("Не удалось прочитать SQLite snapshot резервной копии")?;
     validate_schema(&connection, CURRENT_SCHEMA_VERSION)?;
 

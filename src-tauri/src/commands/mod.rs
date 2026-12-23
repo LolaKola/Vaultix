@@ -1,6 +1,7 @@
 pub mod app;
 pub mod auth;
 pub mod backups;
+pub mod browser_autofill;
 pub mod categories;
 pub mod clipboard;
 pub mod clipboard_clear;

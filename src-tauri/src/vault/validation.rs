@@ -28,6 +28,7 @@ pub(super) fn validate_schema(connection: &Connection, expected_schema_version: 
         "categories",
         "security_settings",
         "tags",
+        "browser_autofill_sites",
     ] {
         ensure!(
             tables.contains(required_table),
@@ -121,6 +122,27 @@ pub(super) fn validate_schema(connection: &Connection, expected_schema_version: 
         ensure!(
             tag_columns.contains(required_column),
             "В таблице tags отсутствует обязательный столбец: {required_column}"
+        );
+    }
+
+    let mut browser_site_statement =
+        connection.prepare("PRAGMA table_info(browser_autofill_sites)")?;
+    let browser_site_rows =
+        browser_site_statement.query_map([], |row| row.get::<_, String>(1))?;
+    let mut browser_site_columns = HashSet::new();
+    for column in browser_site_rows {
+        browser_site_columns.insert(column?);
+    }
+    for required_column in [
+        "id",
+        "encrypted_payload",
+        "payload_version",
+        "created_at",
+        "updated_at",
+    ] {
+        ensure!(
+            browser_site_columns.contains(required_column),
+            "В таблице browser_autofill_sites отсутствует столбец: {required_column}"
         );
     }
 

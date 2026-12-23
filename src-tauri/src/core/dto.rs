@@ -187,6 +187,30 @@ pub struct CategoryDto {
     pub updated_at: i64,
 }
 
+/// Разрешённый origin браузера. Возвращается только после расшифрования Vault.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserAutofillSiteDto {
+    pub id: String,
+    pub origin: String,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+/// Добавляем сайт в зашифрованный список разрешений.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AddBrowserAutofillSiteRequestDto {
+    pub origin: String,
+}
+
+/// Удаляем разрешение по случайному ID.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserAutofillSiteIdRequestDto {
+    pub id: String,
+}
+
 /// Запрос добавления категории. Значение шифруется Rust до записи в SQLite.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]

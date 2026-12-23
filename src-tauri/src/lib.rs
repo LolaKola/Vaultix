@@ -120,6 +120,9 @@ pub fn run() -> tauri::Result<()> {
             commands::tags::delete_tag_catalog,
             commands::tags::rename_tag,
             commands::tags::delete_tag,
+            commands::browser_autofill::list_browser_autofill_sites,
+            commands::browser_autofill::add_browser_autofill_site,
+            commands::browser_autofill::remove_browser_autofill_site,
             commands::generator::generate_password
         ])
         .build(tauri::generate_context!())?;

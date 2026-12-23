@@ -11,6 +11,7 @@ use zeroize::Zeroizing;
 
 use crate::{
     core::dto::{
+        AddBrowserAutofillSiteRequestDto, BrowserAutofillSiteDto, BrowserAutofillSiteIdRequestDto,
         CategoryDto, CreateCategoryRequestDto, CreateCredentialRequestDto,
         CreateTagCatalogRequestDto, CreateVaultBackupRequestDto, CreateVaultRequestDto,
         CredentialIdRequestDto, CredentialPayloadDto, CredentialRecordDto, CredentialTagDto,
@@ -30,7 +31,8 @@ use crate::{
 
 use super::{
     models::{
-        EncryptedCategory, EncryptedCredential, EncryptedTag, SecuritySettings, VaultMetadata,
+        EncryptedBrowserSite, EncryptedCategory, EncryptedCredential, EncryptedTag,
+        SecuritySettings, VaultMetadata,
         VaultStorageState,
     },
     repository::VaultRepository,
@@ -42,6 +44,7 @@ const TAG_PAYLOAD_VERSION: i64 = 1;
 
 /// Ограничиваем число записей, которые показываем браузеру в одном запросе.
 const MAX_BROWSER_AUTOFILL_CANDIDATES: usize = 50;
+const MAX_BROWSER_AUTOFILL_SITES: usize = 100;
 
 /// Данные, которые используются для проверки мастер-пароля.
 /// Они не содержат пользовательских данных.
@@ -1092,6 +1095,76 @@ impl VaultManager {
             .collect())
     }
 
+    /// Возвращаем список разрешённых origin только из разблокированного Vault.
+    pub fn list_browser_autofill_sites(&self) -> Result<Vec<BrowserAutofillSiteDto>> {
+        let _operation = self.lock_operation()?;
+        let master_key = self.active_master_key()?;
+        self.repository
+            .list_browser_sites()?
+            .into_iter()
+            .map(|site| decrypt_browser_site(&master_key, site))
+            .collect()
+    }
+
+    /// Добавляем нормализованный origin в зашифрованный allowlist.
+    pub fn add_browser_autofill_site(
+        &self,
+        request: AddBrowserAutofillSiteRequestDto,
+    ) -> Result<BrowserAutofillSiteDto> {
+        // Эксклюзивная блокировка не допускает одновременного добавления дубликатов.
+        let _operation = self.lock_session_transition()?;
+        let origin = crate::browser_autofill::parse_browser_origin(&request.origin)?;
+        let master_key = self.active_master_key()?;
+        let existing_sites = self.repository.list_browser_sites()?;
+        ensure!(
+            existing_sites.len() < MAX_BROWSER_AUTOFILL_SITES,
+            "Достигнут лимит разрешённых сайтов Browser Autofill"
+        );
+        for encrypted in existing_sites {
+            let existing = decrypt_browser_site(&master_key, encrypted)?;
+            ensure!(
+                existing.origin != origin.canonical_value(),
+                "Этот сайт уже разрешён для Browser Autofill"
+            );
+        }
+        let id = generate_record_id()?;
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .context("Системное время некорректно")?
+            .as_secs() as i64;
+        let plaintext = Zeroizing::new(origin.canonical_value().as_bytes().to_vec());
+        let encrypted_payload = crypto::encrypt(
+            &master_key,
+            plaintext.as_slice(),
+            &browser_site_aad(&id),
+        )?;
+        let encrypted = EncryptedBrowserSite {
+            id: id.clone(),
+            encrypted_payload,
+            payload_version: 1,
+            created_at: now,
+            updated_at: now,
+        };
+        self.repository.insert_browser_site(&encrypted)?;
+        Ok(BrowserAutofillSiteDto {
+            id,
+            origin: origin.canonical_value().to_owned(),
+            created_at: now,
+            updated_at: now,
+        })
+    }
+
+    /// Удаляем разрешение; повторное удаление неизвестного ID возвращает ошибку.
+    pub fn remove_browser_autofill_site(
+        &self,
+        request: BrowserAutofillSiteIdRequestDto,
+    ) -> Result<()> {
+        let _operation = self.lock_session_transition()?;
+        validate_tag_id(&request.id)?;
+        let _master_key = self.active_master_key()?;
+        self.repository.delete_browser_site(&request.id)
+    }
+
     /// Ищем только login-записи для точного origin. Пароль никогда не входит в ответ.
     ///
     /// Метод пока не экспортирован в Tauri IPC: до подключения allowlist и Native
@@ -1103,6 +1176,15 @@ impl VaultManager {
         let _operation = self.lock_operation()?;
         let origin = crate::browser_autofill::parse_browser_origin(origin_value)?;
         let master_key = self.active_master_key()?;
+        let mut allowed = false;
+        for encrypted_site in self.repository.list_browser_sites()? {
+            let site = decrypt_browser_site(&master_key, encrypted_site)?;
+            if site.origin == origin.canonical_value() {
+                allowed = true;
+                break;
+            }
+        }
+        ensure!(allowed, "Сайт не разрешён в настройках Browser Autofill");
         let encrypted_entries = self.repository.list_entries()?;
         let mut candidates = Vec::new();
 
@@ -1398,6 +1480,40 @@ fn decrypt_category(
     })
 }
 
+/// AAD криптографически связывает разрешение с его случайным ID.
+fn browser_site_aad(id: &str) -> Vec<u8> {
+    format!("vaultix:browser-autofill-site:{id}:v1").into_bytes()
+}
+
+/// Проверяем версию и расшифровываем origin только внутри активной сессии Vault.
+fn decrypt_browser_site(
+    master_key: &[u8; DERIVED_KEY_LENGTH],
+    encrypted: EncryptedBrowserSite,
+) -> Result<BrowserAutofillSiteDto> {
+    ensure!(
+        encrypted.payload_version == 1,
+        "Версия разрешённого сайта не поддерживается"
+    );
+    let plaintext = crypto::decrypt(
+        master_key,
+        &encrypted.encrypted_payload,
+        &browser_site_aad(&encrypted.id),
+    )?;
+    let origin_value = String::from_utf8(plaintext.to_vec())
+        .context("Повреждён payload разрешённого сайта")?;
+    let origin = crate::browser_autofill::parse_browser_origin(&origin_value)?;
+    ensure!(
+        origin.canonical_value() == origin_value,
+        "Origin в allowlist не находится в каноническом формате"
+    );
+    Ok(BrowserAutofillSiteDto {
+        id: encrypted.id,
+        origin: origin_value,
+        created_at: encrypted.created_at,
+        updated_at: encrypted.updated_at,
+    })
+}
+
 /// AAD отделяет ciphertext каждого глобального тега.
 fn tag_aad(id: &str) -> Vec<u8> {
     format!("vaultix:tag:{id}:v1").into_bytes()
@@ -1608,6 +1724,7 @@ mod tests {
 
     use crate::{
         core::dto::{
+            AddBrowserAutofillSiteRequestDto, BrowserAutofillSiteIdRequestDto,
             CreateCategoryRequestDto, CreateCredentialRequestDto, CreateVaultBackupRequestDto,
             CreateVaultRequestDto, CredentialIdRequestDto, CredentialPayloadDto,
             DeleteCategoryRequestDto, RenameCategoryRequestDto, SaveSecuritySettingsRequestDto,
@@ -2124,7 +2241,67 @@ mod tests {
     }
 
     #[test]
-    fn browser_autofill_candidates_match_exact_origin_and_exclude_non_login_records() -> Result<()> {
+    fn browser_allowlist_is_encrypted_and_requires_an_unlocked_vault() -> Result<()> {
+        let directory = create_test_directory()?;
+        let manager = VaultManager::initialize(directory.path.clone())?;
+        manager.create_vault(create_request())?;
+        let added = manager.add_browser_autofill_site(AddBrowserAutofillSiteRequestDto {
+            origin: "https://EXAMPLE.test:443".to_owned(),
+        })?;
+        assert_eq!(added.origin, "https://example.test");
+        assert_eq!(manager.list_browser_autofill_sites()?.len(), 1);
+        assert!(
+            manager
+                .add_browser_autofill_site(AddBrowserAutofillSiteRequestDto {
+                    origin: "https://example.test".to_owned(),
+                })
+                .is_err()
+        );
+        let stored = manager.repository.list_browser_sites()?;
+        assert_eq!(stored.len(), 1);
+        let raw_ciphertext = String::from_utf8_lossy(&stored[0].encrypted_payload);
+        assert!(!raw_ciphertext.contains("example.test"));
+        manager.remove_browser_autofill_site(BrowserAutofillSiteIdRequestDto {
+            id: added.id,
+        })?;
+        assert!(manager.list_browser_autofill_sites()?.is_empty());
+        manager.add_browser_autofill_site(AddBrowserAutofillSiteRequestDto {
+            origin: "https://example.test".to_owned(),
+        })?;
+        manager.lock_vault()?;
+        assert!(manager.list_browser_autofill_sites().is_err());
+        assert!(
+            manager
+                .list_browser_autofill_candidates("https://example.test")
+                .is_err()
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn browser_allowlist_rejects_non_https_and_non_origin_values() -> Result<()> {
+        let directory = create_test_directory()?;
+        let manager = VaultManager::initialize(directory.path.clone())?;
+        manager.create_vault(create_request())?;
+        for origin in [
+            "http://example.test",
+            "https://example.test/login",
+            "https://user@example.test",
+        ] {
+            assert!(
+                manager
+                    .add_browser_autofill_site(AddBrowserAutofillSiteRequestDto {
+                        origin: origin.to_owned(),
+                    })
+                    .is_err()
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn browser_autofill_candidates_match_exact_origin_and_exclude_non_login_records() -> Result<()>
+    {
         let directory = create_test_directory()?;
         let manager = VaultManager::initialize(directory.path.clone())?;
         manager.create_vault(create_request())?;
@@ -2142,6 +2319,10 @@ mod tests {
         note.website = "https://example.test".to_owned();
         manager.create_credential(CreateCredentialRequestDto { payload: note })?;
 
+        assert!(manager.list_browser_autofill_candidates("https://example.test").is_err());
+        manager.add_browser_autofill_site(AddBrowserAutofillSiteRequestDto {
+            origin: "https://example.test".to_owned(),
+        })?;
         let candidates = manager.list_browser_autofill_candidates("https://example.test")?;
         assert_eq!(candidates.len(), 1);
         assert_eq!(candidates[0].title, "Example account");

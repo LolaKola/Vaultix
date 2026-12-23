@@ -10,19 +10,22 @@ use crate::storage::backup::MAX_BACKUP_DATABASE_SIZE;
 
 use super::{
     models::{
-        EncryptedCategory, EncryptedCredential, EncryptedTag, SecuritySettings, VaultMetadata,
+        EncryptedBrowserSite, EncryptedCategory, EncryptedCredential, EncryptedTag,
+        SecuritySettings, VaultMetadata,
         VaultStorageState,
     },
     validation::validate_schema,
 };
 
-const CURRENT_SCHEMA_VERSION: i64 = 5;
+const CURRENT_SCHEMA_VERSION: i64 = 6;
 
 const INITIAL_MIGRATION: &str = include_str!("../../migrations/0001_initial.sql");
 const ENVELOPE_MIGRATION: &str = include_str!("../../migrations/0002_envelope_records.sql");
 const SESSION_SECURITY_MIGRATION: &str = include_str!("../../migrations/0003_session_security.sql");
 const TAG_CATALOG_MIGRATION: &str = include_str!("../../migrations/0004_tag_catalog.sql");
 const TAG_ID_COMPAT_MIGRATION: &str = include_str!("../../migrations/0005_tag_uuid_compat.sql");
+const BROWSER_AUTOFILL_MIGRATION: &str =
+    include_str!("../../migrations/0006_browser_autofill_sites.sql");
 
 #[derive(Debug, Clone)]
 pub(super) struct VaultRepository {
@@ -610,6 +613,50 @@ impl VaultRepository {
         Ok(tags)
     }
 
+    /// Сохраняем только ciphertext разрешённого origin.
+    pub(super) fn insert_browser_site(&self, site: &EncryptedBrowserSite) -> Result<()> {
+        ensure!(
+            site.payload_version == 1 && !site.encrypted_payload.is_empty(),
+            "Некорректный ciphertext разрешённого сайта"
+        );
+        let mut connection = self.open_existing_connection()?;
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        transaction.execute(
+            "INSERT INTO browser_autofill_sites (id, encrypted_payload, payload_version, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![site.id, site.encrypted_payload, site.payload_version, site.created_at, site.updated_at],
+        )?;
+        transaction.commit()?;
+        Ok(())
+    }
+
+    /// Читаем список зашифрованных разрешений без раскрытия origin на уровне SQLite.
+    pub(super) fn list_browser_sites(&self) -> Result<Vec<EncryptedBrowserSite>> {
+        let connection = self.open_existing_connection()?;
+        validate_schema(&connection, CURRENT_SCHEMA_VERSION)?;
+        let mut statement = connection.prepare(
+            "SELECT id, encrypted_payload, payload_version, created_at, updated_at FROM browser_autofill_sites ORDER BY created_at ASC, id ASC",
+        )?;
+        let rows = statement.query_map([], map_encrypted_browser_site)?;
+        let mut sites = Vec::new();
+        for row in rows {
+            sites.push(row?);
+        }
+        Ok(sites)
+    }
+
+    /// Удаляем разрешение по ID в отдельной атомарной транзакции.
+    pub(super) fn delete_browser_site(&self, id: &str) -> Result<()> {
+        let mut connection = self.open_existing_connection()?;
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let changed = transaction.execute(
+            "DELETE FROM browser_autofill_sites WHERE id = ?1",
+            [id],
+        )?;
+        ensure!(changed == 1, "Разрешённый сайт не найден");
+        transaction.commit()?;
+        Ok(())
+    }
+
     /// Атомарно обновляем связанные записи и сам тег либо удаляем тег из каталога.
     pub(super) fn apply_tag_change(
         &self,
@@ -758,6 +805,17 @@ fn map_encrypted_credential(row: &rusqlite::Row<'_>) -> rusqlite::Result<Encrypt
     })
 }
 
+/// Десериализуем зашифрованное разрешение браузерного origin.
+fn map_encrypted_browser_site(row: &rusqlite::Row<'_>) -> rusqlite::Result<EncryptedBrowserSite> {
+    Ok(EncryptedBrowserSite {
+        id: row.get(0)?,
+        encrypted_payload: row.get(1)?,
+        payload_version: row.get(2)?,
+        created_at: row.get(3)?,
+        updated_at: row.get(4)?,
+    })
+}
+
 /// Десериализуем ciphertext и технические поля глобального тега.
 fn map_encrypted_tag(row: &rusqlite::Row<'_>) -> rusqlite::Result<EncryptedTag> {
     Ok(EncryptedTag {
@@ -847,6 +905,14 @@ fn apply_migrations(connection: &mut Connection) -> Result<()> {
     if version == 4 {
         let transaction = connection.transaction()?;
         transaction.execute_batch(TAG_ID_COMPAT_MIGRATION)?;
+        transaction.pragma_update(None, "user_version", 5_i64)?;
+        transaction.commit()?;
+        version = 5;
+    }
+
+    if version == 5 {
+        let transaction = connection.transaction()?;
+        transaction.execute_batch(BROWSER_AUTOFILL_MIGRATION)?;
         transaction.pragma_update(None, "user_version", CURRENT_SCHEMA_VERSION)?;
         transaction.commit()?;
         version = CURRENT_SCHEMA_VERSION;
@@ -863,8 +929,9 @@ fn apply_migrations(connection: &mut Connection) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::{
-        CURRENT_SCHEMA_VERSION, ENVELOPE_MIGRATION, INITIAL_MIGRATION, SESSION_SECURITY_MIGRATION,
-        TAG_CATALOG_MIGRATION, TAG_ID_COMPAT_MIGRATION, apply_migrations,
+        BROWSER_AUTOFILL_MIGRATION, CURRENT_SCHEMA_VERSION, ENVELOPE_MIGRATION,
+        INITIAL_MIGRATION, SESSION_SECURITY_MIGRATION, TAG_CATALOG_MIGRATION,
+        TAG_ID_COMPAT_MIGRATION, apply_migrations,
     };
 
     use crate::vault::validation::validate_schema;
@@ -955,6 +1022,8 @@ mod tests {
         assert!(SESSION_SECURITY_MIGRATION.contains("CREATE TABLE security_settings"));
         assert!(TAG_CATALOG_MIGRATION.contains("CREATE TABLE tags"));
         assert!(TAG_ID_COMPAT_MIGRATION.contains("CHECK (length(id) IN (32, 36))"));
+        assert!(BROWSER_AUTOFILL_MIGRATION.contains("CREATE TABLE browser_autofill_sites"));
+        assert!(BROWSER_AUTOFILL_MIGRATION.contains("encrypted_payload BLOB"));
 
         Ok(())
     }
@@ -1031,7 +1100,7 @@ mod tests {
         let count: i64 = connection.query_row("SELECT COUNT(*) FROM tags", [], |row| row.get(0))?;
         let version: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
         assert_eq!(count, 2);
-        assert_eq!(version, 5);
+        assert_eq!(version, CURRENT_SCHEMA_VERSION);
 
         Ok(())
     }

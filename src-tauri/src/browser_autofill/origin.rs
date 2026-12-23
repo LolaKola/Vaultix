@@ -9,6 +9,7 @@ pub struct BrowserOrigin {
     scheme: String,
     host: String,
     port: u16,
+    canonical: String,
 }
 
 impl BrowserOrigin {
@@ -23,6 +24,11 @@ impl BrowserOrigin {
 
     pub fn port(&self) -> u16 {
         self.port
+    }
+
+    /// Каноническая сериализация origin без завершающего слеша.
+    pub fn canonical_value(&self) -> &str {
+        &self.canonical
     }
 }
 
@@ -66,8 +72,7 @@ pub fn parse_browser_origin(value: &str) -> Result<BrowserOrigin> {
     ensure!(!value.is_empty(), "Origin не может быть пустым");
     ensure!(value.len() <= 2048, "Origin слишком длинный");
 
-    let url =
-        Url::parse(value).map_err(|error| anyhow::anyhow!("Некорректный origin: {error}"))?;
+    let url = Url::parse(value).map_err(|error| anyhow::anyhow!("Некорректный origin: {error}"))?;
 
     ensure!(
         url.username().is_empty() && url.password().is_none(),
@@ -91,6 +96,7 @@ pub fn parse_browser_origin(value: &str) -> Result<BrowserOrigin> {
         scheme: url.scheme().to_owned(),
         host,
         port,
+        canonical: url.origin().ascii_serialization(),
     })
 }
 

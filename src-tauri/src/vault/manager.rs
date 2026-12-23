@@ -14,8 +14,8 @@ use crate::{
         CredentialIdRequestDto, CredentialPayloadDto, CredentialRecordDto,
         DeleteCategoryRequestDto, DeleteTagRequestDto, RenameCategoryRequestDto,
         RenameTagRequestDto, SaveSecuritySettingsRequestDto, SearchCredentialsRequestDto,
-        SecuritySettingsDto, UnlockVaultRequestDto,
-        UpdateCredentialRequestDto, VaultRuntimeStatusDto,
+        SecuritySettingsDto, UnlockVaultRequestDto, UpdateCredentialRequestDto,
+        VaultRuntimeStatusDto,
     },
     security::{
         crypto,

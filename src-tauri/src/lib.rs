@@ -1,3 +1,4 @@
+pub mod browser_autofill;
 mod commands;
 mod core;
 mod security;

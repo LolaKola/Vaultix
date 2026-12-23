@@ -2,8 +2,7 @@ use anyhow::Result;
 
 use crate::{
     core::dto::{
-        AddBrowserAutofillSiteRequestDto, BrowserAutofillSiteDto,
-        BrowserAutofillSiteIdRequestDto,
+        AddBrowserAutofillSiteRequestDto, BrowserAutofillSiteDto, BrowserAutofillSiteIdRequestDto,
     },
     vault::manager::VaultManager,
 };

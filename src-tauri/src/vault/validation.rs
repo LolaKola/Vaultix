@@ -127,8 +127,7 @@ pub(super) fn validate_schema(connection: &Connection, expected_schema_version: 
 
     let mut browser_site_statement =
         connection.prepare("PRAGMA table_info(browser_autofill_sites)")?;
-    let browser_site_rows =
-        browser_site_statement.query_map([], |row| row.get::<_, String>(1))?;
+    let browser_site_rows = browser_site_statement.query_map([], |row| row.get::<_, String>(1))?;
     let mut browser_site_columns = HashSet::new();
     for column in browser_site_rows {
         browser_site_columns.insert(column?);

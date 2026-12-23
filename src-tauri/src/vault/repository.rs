@@ -11,8 +11,7 @@ use crate::storage::backup::MAX_BACKUP_DATABASE_SIZE;
 use super::{
     models::{
         EncryptedBrowserSite, EncryptedCategory, EncryptedCredential, EncryptedTag,
-        SecuritySettings, VaultMetadata,
-        VaultStorageState,
+        SecuritySettings, VaultMetadata, VaultStorageState,
     },
     validation::validate_schema,
 };
@@ -648,10 +647,8 @@ impl VaultRepository {
     pub(super) fn delete_browser_site(&self, id: &str) -> Result<()> {
         let mut connection = self.open_existing_connection()?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let changed = transaction.execute(
-            "DELETE FROM browser_autofill_sites WHERE id = ?1",
-            [id],
-        )?;
+        let changed =
+            transaction.execute("DELETE FROM browser_autofill_sites WHERE id = ?1", [id])?;
         ensure!(changed == 1, "Разрешённый сайт не найден");
         transaction.commit()?;
         Ok(())
@@ -929,9 +926,9 @@ fn apply_migrations(connection: &mut Connection) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::{
-        BROWSER_AUTOFILL_MIGRATION, CURRENT_SCHEMA_VERSION, ENVELOPE_MIGRATION,
-        INITIAL_MIGRATION, SESSION_SECURITY_MIGRATION, TAG_CATALOG_MIGRATION,
-        TAG_ID_COMPAT_MIGRATION, apply_migrations,
+        BROWSER_AUTOFILL_MIGRATION, CURRENT_SCHEMA_VERSION, ENVELOPE_MIGRATION, INITIAL_MIGRATION,
+        SESSION_SECURITY_MIGRATION, TAG_CATALOG_MIGRATION, TAG_ID_COMPAT_MIGRATION,
+        apply_migrations,
     };
 
     use crate::vault::validation::validate_schema;

@@ -32,8 +32,7 @@ use crate::{
 use super::{
     models::{
         EncryptedBrowserSite, EncryptedCategory, EncryptedCredential, EncryptedTag,
-        SecuritySettings, VaultMetadata,
-        VaultStorageState,
+        SecuritySettings, VaultMetadata, VaultStorageState,
     },
     repository::VaultRepository,
 };
@@ -1133,11 +1132,8 @@ impl VaultManager {
             .context("Системное время некорректно")?
             .as_secs() as i64;
         let plaintext = Zeroizing::new(origin.canonical_value().as_bytes().to_vec());
-        let encrypted_payload = crypto::encrypt(
-            &master_key,
-            plaintext.as_slice(),
-            &browser_site_aad(&id),
-        )?;
+        let encrypted_payload =
+            crypto::encrypt(&master_key, plaintext.as_slice(), &browser_site_aad(&id))?;
         let encrypted = EncryptedBrowserSite {
             id: id.clone(),
             encrypted_payload,
@@ -1499,8 +1495,8 @@ fn decrypt_browser_site(
         &encrypted.encrypted_payload,
         &browser_site_aad(&encrypted.id),
     )?;
-    let origin_value = String::from_utf8(plaintext.to_vec())
-        .context("Повреждён payload разрешённого сайта")?;
+    let origin_value =
+        String::from_utf8(plaintext.to_vec()).context("Повреждён payload разрешённого сайта")?;
     let origin = crate::browser_autofill::parse_browser_origin(&origin_value)?;
     ensure!(
         origin.canonical_value() == origin_value,
@@ -2261,9 +2257,7 @@ mod tests {
         assert_eq!(stored.len(), 1);
         let raw_ciphertext = String::from_utf8_lossy(&stored[0].encrypted_payload);
         assert!(!raw_ciphertext.contains("example.test"));
-        manager.remove_browser_autofill_site(BrowserAutofillSiteIdRequestDto {
-            id: added.id,
-        })?;
+        manager.remove_browser_autofill_site(BrowserAutofillSiteIdRequestDto { id: added.id })?;
         assert!(manager.list_browser_autofill_sites()?.is_empty());
         manager.add_browser_autofill_site(AddBrowserAutofillSiteRequestDto {
             origin: "https://example.test".to_owned(),
@@ -2319,7 +2313,11 @@ mod tests {
         note.website = "https://example.test".to_owned();
         manager.create_credential(CreateCredentialRequestDto { payload: note })?;
 
-        assert!(manager.list_browser_autofill_candidates("https://example.test").is_err());
+        assert!(
+            manager
+                .list_browser_autofill_candidates("https://example.test")
+                .is_err()
+        );
         manager.add_browser_autofill_site(AddBrowserAutofillSiteRequestDto {
             origin: "https://example.test".to_owned(),
         })?;

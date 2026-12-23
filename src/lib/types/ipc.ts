@@ -28,6 +28,10 @@ export type CreateVaultRequestDto = {
   confirmMasterPassword: string;
 };
 
+export type CreateVaultBackupRequestDto = {
+  backupPassword: string;
+};
+
 export type UnlockVaultRequestDto = {
   masterPassword: string;
 };

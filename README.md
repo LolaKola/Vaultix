@@ -54,8 +54,8 @@ local-first approach.
 -   📋 **Clipboard protection** --- optionally clear copied secrets
     after a timeout.
 -   🔑 **Two-factor authentication** --- TOTP support planned.
--   💾 **Encrypted backups** --- export and restore protected vault
-    backups.
+-   💾 **Encrypted backups** --- password-protected .vxb export and
+    restore with authenticated encryption.
 -   🪟 **Windows integration** --- Windows Hello support planned.
 -   📱 **Android support** --- a mobile experience built on the shared
     Rust and Svelte foundation.
@@ -254,7 +254,7 @@ Planned workflow location:
 -   [ ] 🗂️ Credential management, categories and search
 -   [ ] 🎲 Password generator and strength analysis
 -   [ ] 📋 Clipboard protection and automatic locking
--   [ ] 💾 Encrypted backup and restore
+-   [x] 💾 Encrypted backup and restore
 -   [ ] 🪟 Windows integration and Windows Hello
 -   [ ] 📱 Android application and platform integrations
 -   [ ] 🤖 GitHub Actions CI

@@ -1,7 +1,12 @@
-use std::{path::PathBuf, time::Duration};
+use std::{io::Cursor, path::PathBuf, time::Duration};
 
 use anyhow::{Context, Result, bail, ensure};
-use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
+use rusqlite::{
+    Connection, MAIN_DB, OpenFlags, OptionalExtension, TransactionBehavior, backup::Backup, params,
+};
+use zeroize::Zeroizing;
+
+use crate::storage::backup::MAX_BACKUP_DATABASE_SIZE;
 
 use super::{
     models::{
@@ -11,12 +16,13 @@ use super::{
     validation::validate_schema,
 };
 
-const CURRENT_SCHEMA_VERSION: i64 = 4;
+const CURRENT_SCHEMA_VERSION: i64 = 5;
 
 const INITIAL_MIGRATION: &str = include_str!("../../migrations/0001_initial.sql");
 const ENVELOPE_MIGRATION: &str = include_str!("../../migrations/0002_envelope_records.sql");
 const SESSION_SECURITY_MIGRATION: &str = include_str!("../../migrations/0003_session_security.sql");
 const TAG_CATALOG_MIGRATION: &str = include_str!("../../migrations/0004_tag_catalog.sql");
+const TAG_ID_COMPAT_MIGRATION: &str = include_str!("../../migrations/0005_tag_uuid_compat.sql");
 
 #[derive(Debug, Clone)]
 pub(super) struct VaultRepository {
@@ -54,6 +60,112 @@ impl VaultRepository {
         configure_connection(&connection)?;
 
         Ok(connection)
+    }
+
+    /// Создаём согласованный снимок базы через SQLite online backup API в памяти.
+    pub(super) fn snapshot_database(&self) -> Result<Zeroizing<Vec<u8>>> {
+        let source = self
+            .open_existing_connection()
+            .context("Не удалось открыть исходную БД для резервной копии")?;
+        validate_schema(&source, CURRENT_SCHEMA_VERSION)
+            .context("Исходная БД не прошла проверку перед резервным копированием")?;
+
+        let mut snapshot =
+            Connection::open_in_memory().context("Не удалось создать SQLite snapshot в памяти")?;
+        {
+            let backup = Backup::new(&source, &mut snapshot)
+                .context("Не удалось начать SQLite online backup")?;
+            backup
+                .run_to_completion(128, Duration::from_millis(10), None)
+                .context("Не удалось завершить SQLite online backup")?;
+        }
+
+        let serialized = snapshot
+            .serialize(MAIN_DB)
+            .context("Не удалось сериализовать SQLite snapshot")?;
+        ensure!(
+            !serialized.is_empty() && serialized.len() <= MAX_BACKUP_DATABASE_SIZE,
+            "Размер базы превышает лимит резервной копии"
+        );
+
+        // Снимок очищается при выходе из области видимости после шифрования.
+        Ok(Zeroizing::new(serialized.to_vec()))
+    }
+
+    /// Проверяем snapshot до любого изменения активной базы.
+    pub(super) fn inspect_snapshot(&self, snapshot: &[u8]) -> Result<VaultMetadata> {
+        let connection = deserialize_snapshot(snapshot)?;
+        let metadata = connection
+            .query_row(
+                "
+                SELECT
+                    format_version,
+                    kdf_salt,
+                    kdf_parameters,
+                    wrapped_master_key,
+                    key_check,
+                    created_at,
+                    updated_at
+                FROM vault_metadata
+                WHERE singleton_id = 1
+                ",
+                [],
+                |row| {
+                    Ok(VaultMetadata {
+                        format_version: row.get(0)?,
+                        kdf_salt: row.get(1)?,
+                        kdf_parameters: row.get(2)?,
+                        wrapped_master_key: row.get(3)?,
+                        key_check: row.get(4)?,
+                        created_at: row.get(5)?,
+                        updated_at: row.get(6)?,
+                    })
+                },
+            )
+            .optional()?
+            .context("В резервной копии отсутствует заголовок Vault")?;
+
+        // Проверяем настройки до замены действующей базы, чтобы ошибка в snapshot
+        // не могла привести к частично завершённому Restore.
+        let settings = connection.query_row(
+            "
+            SELECT auto_lock_minutes, lock_on_minimize, clipboard_clear_seconds
+            FROM security_settings
+            WHERE singleton_id = 1
+            ",
+            [],
+            |row| {
+                Ok(SecuritySettings {
+                    auto_lock_minutes: row.get(0)?,
+                    lock_on_minimize: row.get::<_, i64>(1)? != 0,
+                    clipboard_clear_seconds: row.get(2)?,
+                })
+            },
+        )?;
+        validate_security_settings(&settings)?;
+
+        Ok(metadata)
+    }
+
+    /// Переносим предварительно проверенный snapshot в активную БД без plaintext-файлов.
+    pub(super) fn replace_database_from_snapshot(&self, snapshot: &[u8]) -> Result<()> {
+        let source = deserialize_snapshot(snapshot)
+            .context("Не удалось проверить SQLite snapshot перед восстановлением")?;
+        let mut destination = self
+            .open_existing_connection()
+            .context("Не удалось открыть текущую БД для восстановления резервной копии")?;
+
+        {
+            let backup = Backup::new(&source, &mut destination)
+                .context("Не удалось начать восстановление SQLite snapshot")?;
+            backup
+                .run_to_completion(128, Duration::from_millis(10), None)
+                .context("Не удалось перенести SQLite snapshot в активную БД")?;
+        }
+
+        validate_schema(&destination, CURRENT_SCHEMA_VERSION)
+            .context("Восстановленная БД не прошла проверку схемы")?;
+        Ok(())
     }
 
     /// Получаем реальное состояние хранилища.
@@ -571,6 +683,23 @@ impl VaultRepository {
     }
 }
 
+/// Изолированно десериализуем SQLite snapshot и проверяем текущую схему и quick_check.
+fn deserialize_snapshot(snapshot: &[u8]) -> Result<Connection> {
+    ensure!(
+        !snapshot.is_empty() && snapshot.len() <= MAX_BACKUP_DATABASE_SIZE,
+        "Размер SQLite snapshot некорректен"
+    );
+
+    let mut connection = Connection::open_in_memory()
+        .context("Не удалось создать SQLite memory DB для проверки резервной копии")?;
+    connection
+        .deserialize_read_exact(MAIN_DB, Cursor::new(snapshot), snapshot.len(), false)
+        .context("Не удалось прочитать SQLite snapshot резервной копии")?;
+    validate_schema(&connection, CURRENT_SCHEMA_VERSION)?;
+
+    Ok(connection)
+}
+
 /// Повторно проверяем ограничения до записи и после чтения настроек.
 fn validate_security_settings(settings: &SecuritySettings) -> Result<()> {
     ensure!(
@@ -678,6 +807,14 @@ fn apply_migrations(connection: &mut Connection) -> Result<()> {
     if version == 3 {
         let transaction = connection.transaction()?;
         transaction.execute_batch(TAG_CATALOG_MIGRATION)?;
+        transaction.pragma_update(None, "user_version", 4_i64)?;
+        transaction.commit()?;
+        version = 4;
+    }
+
+    if version == 4 {
+        let transaction = connection.transaction()?;
+        transaction.execute_batch(TAG_ID_COMPAT_MIGRATION)?;
         transaction.pragma_update(None, "user_version", CURRENT_SCHEMA_VERSION)?;
         transaction.commit()?;
         version = CURRENT_SCHEMA_VERSION;
@@ -695,7 +832,7 @@ fn apply_migrations(connection: &mut Connection) -> Result<()> {
 mod tests {
     use super::{
         CURRENT_SCHEMA_VERSION, ENVELOPE_MIGRATION, INITIAL_MIGRATION, SESSION_SECURITY_MIGRATION,
-        TAG_CATALOG_MIGRATION, apply_migrations,
+        TAG_CATALOG_MIGRATION, TAG_ID_COMPAT_MIGRATION, apply_migrations,
     };
 
     use crate::vault::validation::validate_schema;
@@ -785,6 +922,7 @@ mod tests {
         assert!(ENVELOPE_MIGRATION.contains("wrapped_dek BLOB"));
         assert!(SESSION_SECURITY_MIGRATION.contains("CREATE TABLE security_settings"));
         assert!(TAG_CATALOG_MIGRATION.contains("CREATE TABLE tags"));
+        assert!(TAG_ID_COMPAT_MIGRATION.contains("CHECK (length(id) IN (32, 36))"));
 
         Ok(())
     }
@@ -810,6 +948,59 @@ mod tests {
         )?;
 
         assert_eq!(defaults, (5, 1, 30));
+        Ok(())
+    }
+
+    #[test]
+    fn version_four_database_preserves_existing_tags_and_accepts_legacy_uuid_ids() -> Result<()> {
+        let mut connection = Connection::open_in_memory()?;
+        connection.execute_batch(INITIAL_MIGRATION)?;
+        connection.pragma_update(None, "user_version", 1_i64)?;
+        connection.execute_batch(ENVELOPE_MIGRATION)?;
+        connection.pragma_update(None, "user_version", 2_i64)?;
+        connection.execute_batch(SESSION_SECURITY_MIGRATION)?;
+        connection.pragma_update(None, "user_version", 3_i64)?;
+        connection.execute_batch(TAG_CATALOG_MIGRATION)?;
+        connection.pragma_update(None, "user_version", 4_i64)?;
+
+        let old_id = "00000000000000000000000000000001";
+        let old_ciphertext = [0x91_u8, 0x27, 0x5a];
+        connection.execute(
+            "
+            INSERT INTO tags (
+                id, encrypted_payload, payload_version, sort_order, created_at, updated_at
+            )
+            VALUES (?1, ?2, 1, 0, 1, 1)
+            ",
+            rusqlite::params![old_id, old_ciphertext.as_slice()],
+        )?;
+
+        apply_migrations(&mut connection)?;
+        validate_schema(&connection, CURRENT_SCHEMA_VERSION)?;
+
+        let migrated_ciphertext: Vec<u8> = connection.query_row(
+            "SELECT encrypted_payload FROM tags WHERE id = ?1",
+            [old_id],
+            |row| row.get(0),
+        )?;
+        assert_eq!(migrated_ciphertext, old_ciphertext);
+
+        let legacy_uuid = "00000000-0000-0000-0000-000000000001";
+        connection.execute(
+            "
+            INSERT INTO tags (
+                id, encrypted_payload, payload_version, sort_order, created_at, updated_at
+            )
+            VALUES (?1, X'01', 1, 1, 1, 1)
+            ",
+            [legacy_uuid],
+        )?;
+
+        let count: i64 = connection.query_row("SELECT COUNT(*) FROM tags", [], |row| row.get(0))?;
+        let version: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+        assert_eq!(count, 2);
+        assert_eq!(version, 5);
+
         Ok(())
     }
 

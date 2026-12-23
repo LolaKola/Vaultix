@@ -280,6 +280,13 @@ pub struct SaveSecuritySettingsRequestDto {
     pub clipboard_clear_seconds: u16,
 }
 
+/// Пароль резервной копии существует только на время команды и очищается через SecretString.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateVaultBackupRequestDto {
+    pub backup_password: crate::security::secure_memory::SecretString,
+}
+
 /// Строка буфера передаётся в Backend как секрет и не сериализуется обратно в UI.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]

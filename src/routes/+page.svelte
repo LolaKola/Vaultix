@@ -18,6 +18,7 @@
   import PasswordGenerator from "$lib/features/generator/PasswordGenerator.svelte";
   import VaultLayout from "$lib/components/layout/VaultLayout.svelte";
   import NotificationHost from "$lib/components/feedback/NotificationHost.svelte";
+  import BackupManager from "$lib/features/backups/BackupManager.svelte";
   import { APP_NAVIGATION, type AppSection } from "$lib/types/app";
   import { appState, notify } from "$lib/stores/app.svelte";
   import {
@@ -515,6 +516,13 @@
     selectSection("overview");
   }
 
+  // Backend после Restore блокирует сессию; переключаем UI на вход в восстановленный Vault.
+  async function handleBackupRestored(): Promise<void> {
+    const status = await getVaultStatus();
+    await finishVaultLock(status);
+  }
+
+
   // После авторизации загружаем записи и запускаем локальный UI deadline.
   async function handleVaultAuthenticated(status: VaultRuntimeStatusDto): Promise<void> {
     appState.backend.vaultStatus = status;
@@ -767,7 +775,7 @@
     return names.map((name) => ({
       id: tagCatalog.find((tag) => tag.name.toLocaleLowerCase() === name.toLocaleLowerCase())?.id
         ?? existing.find((tag) => tag.name.toLocaleLowerCase() === name.toLocaleLowerCase())?.id
-        ?? crypto.randomUUID(),
+        ?? crypto.randomUUID().replaceAll("-", ""),
       name,
       textColor: tagCatalog.find((tag) => tag.name.toLocaleLowerCase() === name.toLocaleLowerCase())?.textColor ?? tagTextColor,
       backgroundColor: tagCatalog.find((tag) => tag.name.toLocaleLowerCase() === name.toLocaleLowerCase())?.backgroundColor ?? tagBackgroundColor,
@@ -1244,6 +1252,8 @@
             <span class="settings-value">{appState.backend.appInfo ? `v${appState.backend.appInfo.version}` : "v0.1.0"}</span>
           </div>
         </section>
+        <BackupManager onRestoreComplete={handleBackupRestored} />
+
       {/if}
     </div>
   </main>

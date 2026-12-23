@@ -13,6 +13,7 @@ import type {
   CreateTagCatalogRequestDto,
   UpdateTagCatalogRequestDto,
   CreateVaultRequestDto,
+  CreateVaultBackupRequestDto,
   CredentialPayloadDto,
   CredentialRecordDto,
   CredentialSummaryDto,
@@ -57,6 +58,8 @@ type CommandResultMap = {
   copy_generated_password: ClipboardCopyResultDto;
   clear_sensitive_clipboard: boolean;
   show_main_window: void;
+  create_vault_backup: ArrayBuffer;
+  restore_vault_backup: void;
 };
 
 export class IpcError extends Error {
@@ -288,6 +291,39 @@ export function clearSensitiveClipboard(): Promise<boolean> {
 /// Копируем только что созданный генератором пароль даже при заблокированном Vault.
 export function copyGeneratedPassword(text: string): Promise<ClipboardCopyResultDto> {
   return invokeCommand("copy_generated_password", { request: { text } });
+}
+
+/// Создаём зашифрованный .vxb и получаем его без JSON-кодирования.
+export function createVaultBackup(backupPassword: string): Promise<ArrayBuffer> {
+  const request: CreateVaultBackupRequestDto = { backupPassword };
+  return invokeCommand("create_vault_backup", { request });
+}
+
+/// Отправляем пароль и содержимое .vxb бинарным IPC payload.
+export async function restoreVaultBackup(
+  backupPassword: string,
+  backupData: Uint8Array
+): Promise<void> {
+  const passwordBytes = new TextEncoder().encode(backupPassword);
+  if (passwordBytes.length < 12 || passwordBytes.length > 1024) {
+    throw new IpcError("restore_vault_backup", "Длина пароля резервной копии некорректна");
+  }
+
+  const payload = new Uint8Array(2 + passwordBytes.length + backupData.length);
+  payload[0] = (passwordBytes.length >> 8) & 0xff;
+  payload[1] = passwordBytes.length & 0xff;
+  payload.set(passwordBytes, 2);
+  payload.set(backupData, 2 + passwordBytes.length);
+
+  try {
+    await invoke<void>("restore_vault_backup", payload);
+  } catch (error: unknown) {
+    throw new IpcError("restore_vault_backup", getErrorMessage(error));
+  } finally {
+    // Обнуляем объединённый IPC буфер с копией парольной фразы.
+    payload.fill(0);
+    passwordBytes.fill(0);
+  }
 }
 
 /// Показываем основное окно из компактного Quick Access.

@@ -12,8 +12,9 @@ use crate::{
     core::dto::{
         CategoryDto, CreateCategoryRequestDto, CreateCredentialRequestDto, CreateVaultRequestDto,
         CredentialIdRequestDto, CredentialPayloadDto, CredentialRecordDto,
-        DeleteCategoryRequestDto, DeleteTagRequestDto, RenameCategoryRequestDto, RenameTagRequestDto, SaveSecuritySettingsRequestDto,
-        SearchCredentialsRequestDto, SecuritySettingsDto, UnlockVaultRequestDto,
+        DeleteCategoryRequestDto, DeleteTagRequestDto, RenameCategoryRequestDto,
+        RenameTagRequestDto, SaveSecuritySettingsRequestDto, SearchCredentialsRequestDto,
+        SecuritySettingsDto, UnlockVaultRequestDto,
         UpdateCredentialRequestDto, VaultRuntimeStatusDto,
     },
     security::{
@@ -577,24 +578,67 @@ impl VaultManager {
     /// Переименовываем тег во всех связанных записях атомарно.
     pub fn rename_tag(&self, request: RenameTagRequestDto) -> Result<usize> {
         let _transition = self.lock_session_transition()?;
-        ensure!(!request.id.trim().is_empty() && request.id.len() <= 64 && !request.id.chars().any(char::is_control), "Некорректный идентификатор тега");
+        ensure!(
+            !request.id.trim().is_empty()
+                && request.id.len() <= 64
+                && !request.id.chars().any(char::is_control),
+            "Некорректный идентификатор тега"
+        );
         let name = request.name.trim().to_owned();
         ensure!(!name.is_empty(), "Введите название тега");
-        ensure!(name.chars().count() <= 32, "Название тега не должно превышать 32 символа");
-        ensure!(!name.chars().any(char::is_control), "Название тега содержит недопустимые символы");
+        ensure!(
+            name.chars().count() <= 32,
+            "Название тега не должно превышать 32 символа"
+        );
+        ensure!(
+            !name.chars().any(char::is_control),
+            "Название тега содержит недопустимые символы"
+        );
         let master_key = self.active_master_key()?;
         let mut replacements = Vec::new();
         let mut affected = 0usize;
+
         for encrypted in self.repository.list_entries()? {
             let mut record = decrypt_credential(&master_key, encrypted.clone())?;
-            if !record.payload.tags.iter().any(|tag| tag.id == request.id) { continue; }
-            ensure!(!record.payload.tags.iter().any(|other| other.id != request.id && other.name.eq_ignore_ascii_case(&name)), "В одной записи уже существует тег с таким названием");
-            for tag in &mut record.payload.tags { if tag.id == request.id { tag.name = name.clone(); } }
-            let plaintext = Zeroizing::new(serde_json::to_vec(&record.payload).context("Не удалось сериализовать запись")?);
-            let (wrapped_dek, encrypted_payload) = envelope::seal_record(&master_key, &encrypted.id, &record.payload.record_type, plaintext.as_slice())?;
-            replacements.push(EncryptedCredential { id: encrypted.id, record_type: record.payload.record_type.clone(), wrapped_dek, encrypted_payload, payload_version: RECORD_PAYLOAD_VERSION, created_at: encrypted.created_at, updated_at: current_unix_timestamp()?.max(encrypted.updated_at) });
+            if !record.payload.tags.iter().any(|tag| tag.id == request.id) {
+                continue;
+            }
+            ensure!(
+                !record
+                    .payload
+                    .tags
+                    .iter()
+                    .any(|other| other.id != request.id && other.name.eq_ignore_ascii_case(&name)),
+                "В одной записи уже существует тег с таким названием"
+            );
+
+            for tag in &mut record.payload.tags {
+                if tag.id == request.id {
+                    tag.name = name.clone();
+                }
+            }
+
+            let plaintext = Zeroizing::new(
+                serde_json::to_vec(&record.payload).context("Не удалось сериализовать запись")?,
+            );
+            let (wrapped_dek, encrypted_payload) = envelope::seal_record(
+                &master_key,
+                &encrypted.id,
+                &record.payload.record_type,
+                plaintext.as_slice(),
+            )?;
+            replacements.push(EncryptedCredential {
+                id: encrypted.id,
+                record_type: record.payload.record_type.clone(),
+                wrapped_dek,
+                encrypted_payload,
+                payload_version: RECORD_PAYLOAD_VERSION,
+                created_at: encrypted.created_at,
+                updated_at: current_unix_timestamp()?.max(encrypted.updated_at),
+            });
             affected += 1;
         }
+
         ensure!(affected > 0, "Тег больше не используется в записях");
         self.repository.apply_entry_changes(&replacements)?;
         Ok(affected)
@@ -603,20 +647,45 @@ impl VaultManager {
     /// Удаляем тег из всех связанных записей одной транзакцией.
     pub fn delete_tag(&self, request: DeleteTagRequestDto) -> Result<usize> {
         let _transition = self.lock_session_transition()?;
-        ensure!(!request.id.trim().is_empty() && request.id.len() <= 64 && !request.id.chars().any(char::is_control), "Некорректный идентификатор тега");
+        ensure!(
+            !request.id.trim().is_empty()
+                && request.id.len() <= 64
+                && !request.id.chars().any(char::is_control),
+            "Некорректный идентификатор тега"
+        );
         let master_key = self.active_master_key()?;
         let mut replacements = Vec::new();
         let mut affected = 0usize;
+
         for encrypted in self.repository.list_entries()? {
             let mut record = decrypt_credential(&master_key, encrypted.clone())?;
             let previous_len = record.payload.tags.len();
             record.payload.tags.retain(|tag| tag.id != request.id);
-            if record.payload.tags.len() == previous_len { continue; }
-            let plaintext = Zeroizing::new(serde_json::to_vec(&record.payload).context("Не удалось сериализовать запись")?);
-            let (wrapped_dek, encrypted_payload) = envelope::seal_record(&master_key, &encrypted.id, &record.payload.record_type, plaintext.as_slice())?;
-            replacements.push(EncryptedCredential { id: encrypted.id, record_type: record.payload.record_type.clone(), wrapped_dek, encrypted_payload, payload_version: RECORD_PAYLOAD_VERSION, created_at: encrypted.created_at, updated_at: current_unix_timestamp()?.max(encrypted.updated_at) });
+            if record.payload.tags.len() == previous_len {
+                continue;
+            }
+
+            let plaintext = Zeroizing::new(
+                serde_json::to_vec(&record.payload).context("Не удалось сериализовать запись")?,
+            );
+            let (wrapped_dek, encrypted_payload) = envelope::seal_record(
+                &master_key,
+                &encrypted.id,
+                &record.payload.record_type,
+                plaintext.as_slice(),
+            )?;
+            replacements.push(EncryptedCredential {
+                id: encrypted.id,
+                record_type: record.payload.record_type.clone(),
+                wrapped_dek,
+                encrypted_payload,
+                payload_version: RECORD_PAYLOAD_VERSION,
+                created_at: encrypted.created_at,
+                updated_at: current_unix_timestamp()?.max(encrypted.updated_at),
+            });
             affected += 1;
         }
+
         ensure!(affected > 0, "Тег больше не используется в записях");
         self.repository.apply_entry_changes(&replacements)?;
         Ok(affected)
@@ -862,10 +931,16 @@ fn validate_credential_payload(payload: &CredentialPayloadDto) -> Result<()> {
             || payload.icon_url.starts_with("http://"),
         "URL иконки должен использовать HTTP или HTTPS"
     );
-    ensure!(payload.tags.len() <= 8, "К записи можно добавить не более 8 тегов");
+    ensure!(
+        payload.tags.len() <= 8,
+        "К записи можно добавить не более 8 тегов"
+    );
 
     for (index, tag) in payload.tags.iter().enumerate() {
-        ensure!(!tag.id.trim().is_empty() && tag.id.len() <= 64, "Некорректный ID тега");
+        ensure!(
+            !tag.id.trim().is_empty() && tag.id.len() <= 64,
+            "Некорректный ID тега"
+        );
         ensure!(
             !tag.name.trim().is_empty() && tag.name.chars().count() <= 32,
             "Название тега должно содержать от 1 до 32 символов"

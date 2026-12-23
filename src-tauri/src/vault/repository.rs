@@ -450,7 +450,12 @@ impl VaultRepository {
         let mut connection = self.open_existing_connection()?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         for entry in replacements {
-            ensure!(entry.payload_version == 2 && !entry.wrapped_dek.is_empty() && !entry.encrypted_payload.is_empty(), "Некорректный зашифрованный конверт записи");
+            ensure!(
+                entry.payload_version == 2
+                    && !entry.wrapped_dek.is_empty()
+                    && !entry.encrypted_payload.is_empty(),
+                "Некорректный зашифрованный конверт записи"
+            );
             let changed = transaction.execute(
                 "UPDATE entries SET record_type = ?2, wrapped_dek = ?3, encrypted_payload = ?4, payload_version = ?5, updated_at = ?6 WHERE id = ?1",
                 params![entry.id, entry.record_type, entry.wrapped_dek, entry.encrypted_payload, entry.payload_version, entry.updated_at],

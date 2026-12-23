@@ -210,7 +210,14 @@
   />
 </svelte:head>
 
-<div class="app-shell">
+{#if showVaultAccess}
+  <VaultAccess
+    onPreview={() => {
+      showVaultAccess = false;
+    }}
+  />
+{:else}
+  <div class="app-shell">
   <aside class="sidebar">
     <div class="brand">
       <div class="brand-symbol">
@@ -315,8 +322,8 @@
           <svg viewBox="0 0 24 24"><path d="M12 3 20 6v5c0 5-3.4 8.5-8 10-4.6-1.5-8-5-8-10V6l8-3Z"/><path d="m9 12 2 2 4-4"/></svg>
         </div>
         <div class="vault-status-copy">
-          <strong>Хранилище защищено</strong>
-          <span>Демонстрационный режим</span>
+          <strong>Демонстрационный режим</strong>
+          <span>Настоящее хранилище не подключено</span>
         </div>
         <span class="status-indicator"></span>
       </div>
@@ -349,10 +356,29 @@
         <button
           class="icon-button notification-button"
           title="Уведомления"
+          aria-label="Уведомления"
           onclick={() => notify("Новых уведомлений нет")}
         >
           <svg viewBox="0 0 24 24"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9ZM10 21h4"/></svg>
           <i></i>
+        </button>
+
+        <button
+          class="icon-button vault-lock-button"
+          title="Вернуться к экрану доступа"
+          aria-label="Заблокировать демонстрационный просмотр"
+          onclick={() => {
+            showVaultAccess = true;
+            showCreateModal = false;
+            activeSection = "overview";
+            searchQuery = "";
+            showPassword = false;
+          }}
+        >
+          <svg viewBox="0 0 24 24">
+            <rect x="4" y="10" width="16" height="11" rx="2"/>
+            <path d="M8 10V7a4 4 0 0 1 8 0v3"/>
+          </svg>
         </button>
 
         <div class="topbar-divider"></div>
@@ -421,9 +447,9 @@
                 </div>
                 <span class="stat-trend">ЗАЩИТА</span>
               </div>
-              <strong class="stat-number">100<span>%</span></strong>
-              <span class="stat-label">Состояние интерфейса</span>
-              <div class="stat-footer">Реальная оценка безопасности пока недоступна</div>
+              <strong class="stat-number">—</strong>
+              <span class="stat-label">Оценка защиты</span>
+              <div class="stat-footer">Появится после реализации Security Engine</div>
             </article>
           </div>
         {/if}
@@ -697,6 +723,7 @@
     </div>
   </main>
 </div>
+{/if}
 
 {#if showCreateModal}
   <div class="modal-backdrop" role="presentation" onclick={(event) => {

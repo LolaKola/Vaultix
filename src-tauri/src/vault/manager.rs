@@ -12,18 +12,20 @@ use zeroize::Zeroizing;
 use crate::{
     core::dto::{
         CategoryDto, CreateCategoryRequestDto, CreateCredentialRequestDto,
-        CreateTagCatalogRequestDto, CreateVaultRequestDto, CredentialIdRequestDto,
-        CredentialPayloadDto, CredentialRecordDto, CredentialTagDto, DeleteCategoryRequestDto,
-        DeleteTagRequestDto, RenameCategoryRequestDto, RenameTagRequestDto,
-        SaveSecuritySettingsRequestDto, SearchCredentialsRequestDto, SecuritySettingsDto,
-        TagCatalogDto, TagCatalogIdRequestDto, UnlockVaultRequestDto, UpdateCredentialRequestDto,
-        UpdateTagCatalogRequestDto, VaultRuntimeStatusDto,
+        CreateTagCatalogRequestDto, CreateVaultBackupRequestDto, CreateVaultRequestDto,
+        CredentialIdRequestDto, CredentialPayloadDto, CredentialRecordDto, CredentialTagDto,
+        DeleteCategoryRequestDto, DeleteTagRequestDto, RenameCategoryRequestDto,
+        RenameTagRequestDto, SaveSecuritySettingsRequestDto, SearchCredentialsRequestDto,
+        SecuritySettingsDto, TagCatalogDto, TagCatalogIdRequestDto, UnlockVaultRequestDto,
+        UpdateCredentialRequestDto, UpdateTagCatalogRequestDto, VaultRuntimeStatusDto,
     },
     security::{
         crypto,
         envelope::{self, RECORD_PAYLOAD_VERSION},
         key_derivation::{self, DERIVED_KEY_LENGTH, SALT_LENGTH},
+        secure_memory::SecretString,
     },
+    storage::backup as backup_storage,
 };
 
 use super::{
@@ -264,6 +266,66 @@ impl VaultManager {
         }
 
         self.read_runtime_status()
+    }
+
+    /// Создаём зашифрованную копию SQLite только из активной сессии.
+    /// Snapshot не записывается во временный plaintext-файл.
+    pub fn create_backup(&self, request: CreateVaultBackupRequestDto) -> Result<Vec<u8>> {
+        let _operation = self.lock_operation()?;
+        let _master_key = self.active_master_key()?;
+        let snapshot = self.repository.snapshot_database()?;
+
+        backup_storage::encrypt_backup(request.backup_password.expose_secret(), snapshot.as_slice())
+    }
+
+    /// Восстанавливаем проверенный .vxb и блокируем сессию после замены активной БД.
+    pub fn restore_backup(
+        &self,
+        backup_password: SecretString,
+        backup_data: Zeroizing<Vec<u8>>,
+    ) -> Result<VaultRuntimeStatusDto> {
+        let _transition = self
+            .lock_session_transition()
+            .context("Не удалось заблокировать сессию перед Restore")?;
+        let snapshot =
+            backup_storage::decrypt_backup(backup_password.expose_secret(), backup_data.as_slice())
+                .map_err(|error| anyhow::anyhow!("Restore phase 1 (decrypt): {error:#}"))?;
+
+        // До замены базы проверяем схему и криптографический заголовок Vault.
+        let metadata = self
+            .repository
+            .inspect_snapshot(snapshot.as_slice())
+            .map_err(|error| anyhow::anyhow!("Restore phase 2 (inspect snapshot): {error:#}"))?;
+        validate_metadata(&metadata).map_err(|error| {
+            anyhow::anyhow!("Restore phase 3 (validate vault metadata): {error:#}")
+        })?;
+        self.repository
+            .replace_database_from_snapshot(snapshot.as_slice())
+            .map_err(|error| {
+                anyhow::anyhow!("Restore phase 4 (replace SQLite database): {error:#}")
+            })?;
+
+        // Старая сессия не должна продолжить работу с новым содержимым БД.
+        {
+            let mut session = self
+                .lock_session()
+                .context("Не удалось очистить ключ старой сессии после Restore")?;
+            session.master_key = None;
+            session.last_activity = None;
+        }
+
+        let restored_settings = self.repository.read_security_settings().map_err(|error| {
+            anyhow::anyhow!("Restore phase 5 (reload security settings): {error:#}")
+        })?;
+        let mut current_settings = self
+            .security_settings
+            .lock()
+            .map_err(|_| anyhow::anyhow!("Состояние настроек безопасности повреждено"))?;
+        *current_settings = restored_settings;
+
+        self.read_runtime_status().map_err(|error| {
+            anyhow::anyhow!("Restore phase 6 (read restored vault status): {error:#}")
+        })
     }
 
     /// Возвращаем Master Key только если срок сессии ещё не истёк.
@@ -753,7 +815,7 @@ impl VaultManager {
     /// Обновляем название и палитру тега, атомарно синхронизируя все связанные записи.
     pub fn update_tag_catalog(&self, request: UpdateTagCatalogRequestDto) -> Result<TagCatalogDto> {
         let _transition = self.lock_session_transition()?;
-        validate_record_id(&request.id)?;
+        validate_tag_id(&request.id)?;
         let replacement_payload = CredentialTagDto {
             id: request.id.clone(),
             name: request.name.trim().to_owned(),
@@ -835,7 +897,7 @@ impl VaultManager {
     /// Удаляем тег из каталога и связанных записей одной транзакцией.
     pub fn delete_tag_catalog(&self, request: TagCatalogIdRequestDto) -> Result<usize> {
         let _transition = self.lock_session_transition()?;
-        validate_record_id(&request.id)?;
+        validate_tag_id(&request.id)?;
         let master_key = self.active_master_key()?;
         let exists = self
             .repository
@@ -886,23 +948,27 @@ impl VaultManager {
             .into_iter()
             .map(|tag| tag.id)
             .collect();
-        let mut legacy_tags = BTreeMap::<String, CredentialTagDto>::new();
+        // Сериализованные копии храним в Zeroizing, а исходный DTO оставляем владельцем строк
+        // до Drop: это не позволяет обойти очистку CredentialPayloadDto.
+        let mut legacy_tags = BTreeMap::<String, Zeroizing<Vec<u8>>>::new();
 
         for encrypted_entry in self.repository.list_entries()? {
             let record = decrypt_credential(&master_key, encrypted_entry)?;
-            for tag in record.payload.tags {
+            for tag in &record.payload.tags {
                 if existing_ids.contains(&tag.id) {
                     continue;
                 }
-                validate_catalog_tag(&tag)?;
+                validate_catalog_tag(tag)?;
+                let serialized = Zeroizing::new(serde_json::to_vec(tag)?);
+
                 if let Some(existing) = legacy_tags.get(&tag.id) {
                     ensure!(
-                        legacy_tags_match(existing, &tag),
+                        existing.as_slice() == serialized.as_slice(),
                         "У старого тега с ID {} обнаружены разные названия или цвета в записях",
                         tag.id
                     );
                 } else {
-                    legacy_tags.insert(tag.id.clone(), tag);
+                    legacy_tags.insert(tag.id.clone(), serialized);
                 }
             }
         }
@@ -913,12 +979,11 @@ impl VaultManager {
 
         let timestamp = current_unix_timestamp()?;
         let mut encrypted_tags = Vec::with_capacity(legacy_tags.len());
-        for tag in legacy_tags.into_values() {
-            let plaintext = Zeroizing::new(serde_json::to_vec(&tag)?);
+        for (id, plaintext) in legacy_tags {
             let encrypted_payload =
-                crypto::encrypt(&master_key, plaintext.as_slice(), &tag_aad(&tag.id))?;
+                crypto::encrypt(&master_key, plaintext.as_slice(), &tag_aad(&id))?;
             encrypted_tags.push(EncryptedTag {
-                id: tag.id,
+                id,
                 encrypted_payload,
                 payload_version: TAG_PAYLOAD_VERSION,
                 created_at: timestamp,
@@ -1283,15 +1348,6 @@ fn decrypt_category(
     })
 }
 
-/// Сравниваем старые копии одного ID, чтобы не импортировать неоднозначные данные.
-fn legacy_tags_match(left: &CredentialTagDto, right: &CredentialTagDto) -> bool {
-    left.id == right.id
-        && left.name == right.name
-        && left.text_color == right.text_color
-        && left.background_color == right.background_color
-        && left.border_color == right.border_color
-}
-
 /// AAD отделяет ciphertext каждого глобального тега.
 fn tag_aad(id: &str) -> Vec<u8> {
     format!("vaultix:tag:{id}:v1").into_bytes()
@@ -1299,6 +1355,7 @@ fn tag_aad(id: &str) -> Vec<u8> {
 
 /// Проверяем формат, длину и палитру глобального тега.
 fn validate_catalog_tag(tag: &CredentialTagDto) -> Result<()> {
+    validate_tag_id(&tag.id)?;
     ensure!(
         !tag.name.trim().is_empty() && tag.name.chars().count() <= 32,
         "Название тега должно содержать от 1 до 32 символов"
@@ -1377,6 +1434,22 @@ fn validate_record_id(id: &str) -> Result<()> {
         id.len() == 32 && id.bytes().all(|byte| byte.is_ascii_hexdigit()),
         "Некорректный идентификатор записи"
     );
+    Ok(())
+}
+
+/// Разрешаем compact ID backend (32 hex) и сохранённый ранее UUID (36 символов).
+fn validate_tag_id(id: &str) -> Result<()> {
+    let compact = id.len() == 32 && id.bytes().all(|byte| byte.is_ascii_hexdigit());
+    let uuid = id.len() == 36
+        && id.bytes().enumerate().all(|(index, byte)| {
+            if matches!(index, 8 | 13 | 18 | 23) {
+                byte == b'-'
+            } else {
+                byte.is_ascii_hexdigit()
+            }
+        });
+
+    ensure!(compact || uuid, "Некорректный идентификатор тега");
     Ok(())
 }
 
@@ -1481,17 +1554,18 @@ mod tests {
         time::{Duration, Instant},
     };
 
-    use anyhow::Result;
+    use anyhow::{Context, Result};
 
     use crate::{
         core::dto::{
-            CreateCategoryRequestDto, CreateCredentialRequestDto, CreateVaultRequestDto,
-            CredentialIdRequestDto, CredentialPayloadDto, DeleteCategoryRequestDto,
-            RenameCategoryRequestDto, SaveSecuritySettingsRequestDto, SearchCredentialsRequestDto,
-            UnlockVaultRequestDto, UpdateCredentialRequestDto,
+            CreateCategoryRequestDto, CreateCredentialRequestDto, CreateVaultBackupRequestDto,
+            CreateVaultRequestDto, CredentialIdRequestDto, CredentialPayloadDto,
+            DeleteCategoryRequestDto, RenameCategoryRequestDto, SaveSecuritySettingsRequestDto,
+            SearchCredentialsRequestDto, UnlockVaultRequestDto, UpdateCredentialRequestDto,
         },
         security::secure_memory::SecretString,
     };
+    use zeroize::Zeroizing;
 
     use super::{RECORD_PAYLOAD_VERSION, VaultManager, validate_credential_payload};
 
@@ -1520,12 +1594,99 @@ mod tests {
     }
 
     fn create_request() -> CreateVaultRequestDto {
-        let password = "Correct horse battery staple 42!".to_owned();
+        create_request_with_password("Correct horse battery staple 42!")
+    }
 
+    fn create_request_with_password(password: &str) -> CreateVaultRequestDto {
         CreateVaultRequestDto {
-            master_password: SecretString::new(password.clone()),
-            confirm_master_password: SecretString::new(password),
+            master_password: SecretString::new(password.to_owned()),
+            confirm_master_password: SecretString::new(password.to_owned()),
         }
+    }
+
+    #[test]
+    fn backup_restore_replaces_database_only_after_authentication_and_locks_vault() -> Result<()> {
+        let source_directory =
+            create_test_directory().context("stage 1: create source directory")?;
+        let source = VaultManager::initialize(source_directory.path.clone())
+            .context("stage 2: initialize source database")?;
+        source
+            .create_vault(create_request())
+            .context("stage 3: create source vault")?;
+        source
+            .create_credential(CreateCredentialRequestDto {
+                payload: sample_credential("Source backup entry", "source-backup-secret"),
+            })
+            .context("stage 4: create source credential")?;
+
+        let backup_password = "Distinct Vaultix backup phrase 2026!";
+        let backup = source
+            .create_backup(CreateVaultBackupRequestDto {
+                backup_password: SecretString::new(backup_password.to_owned()),
+            })
+            .context("stage 5: create source backup")?;
+
+        let target_directory =
+            create_test_directory().context("stage 6: create target directory")?;
+        let target = VaultManager::initialize(target_directory.path.clone())
+            .context("stage 7: initialize target database")?;
+        target
+            .create_vault(create_request_with_password(
+                "Another target master phrase 2026!",
+            ))
+            .context("stage 8: create target vault")?;
+        target
+            .create_credential(CreateCredentialRequestDto {
+                payload: sample_credential("Target-only entry", "target-only-secret"),
+            })
+            .context("stage 9: create target credential")?;
+
+        assert!(
+            target
+                .restore_backup(
+                    SecretString::new("Wrong backup phrase 2026!".to_owned()),
+                    Zeroizing::new(backup.clone()),
+                )
+                .is_err(),
+            "wrong backup password must not restore the database"
+        );
+        assert_eq!(
+            target
+                .list_credentials(SearchCredentialsRequestDto {
+                    query: String::new()
+                })
+                .context("stage 10: list target credentials after rejected restore")?
+                .len(),
+            1
+        );
+
+        let restored_status = target
+            .restore_backup(
+                SecretString::new(backup_password.to_owned()),
+                Zeroizing::new(backup),
+            )
+            .context("stage 11: restore valid backup")?;
+        assert!(restored_status.exists);
+        assert!(!restored_status.unlocked);
+
+        target
+            .unlock_vault(UnlockVaultRequestDto {
+                master_password: SecretString::new("Correct horse battery staple 42!".to_owned()),
+            })
+            .context("stage 12: unlock restored vault")?;
+        let entries = target
+            .list_credentials(SearchCredentialsRequestDto {
+                query: String::new(),
+            })
+            .context("stage 13: list restored credentials")?;
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].payload.title, "Source backup entry");
+        assert_eq!(entries[0].payload.password, "source-backup-secret");
+
+        target
+            .lock_vault()
+            .context("stage 14: lock restored vault")?;
+        Ok(())
     }
 
     #[test]
@@ -1786,7 +1947,7 @@ mod tests {
         manager.create_vault(create_request())?;
 
         let legacy_tag = crate::core::dto::CredentialTagDto {
-            id: "legacy-tag-0001".to_owned(),
+            id: "00000000-0000-0000-0000-000000000001".to_owned(),
             name: "Imported Finance".to_owned(),
             text_color: "#ffffff".to_owned(),
             background_color: "#263b5b".to_owned(),
@@ -1804,6 +1965,18 @@ mod tests {
         manager.create_credential(CreateCredentialRequestDto {
             payload: second_payload,
         })?;
+
+        // Проверяем, что старые теги действительно переживают encrypt/decrypt записи.
+        let persisted_records = manager.list_credentials(SearchCredentialsRequestDto {
+            query: String::new(),
+        })?;
+        assert_eq!(persisted_records.len(), 2);
+        assert!(
+            persisted_records
+                .iter()
+                .all(|record| record.payload.tags.len() == 1),
+            "Старые теги должны сохраниться в зашифрованных payload записей"
+        );
 
         assert_eq!(manager.import_legacy_tag_catalog()?, 1);
         assert_eq!(manager.import_legacy_tag_catalog()?, 0);
@@ -1835,7 +2008,7 @@ mod tests {
         manager.create_vault(create_request())?;
 
         let first_tag = crate::core::dto::CredentialTagDto {
-            id: "legacy-tag-conflict".to_owned(),
+            id: "00000000-0000-0000-0000-000000000002".to_owned(),
             name: "Finance".to_owned(),
             text_color: "#ffffff".to_owned(),
             background_color: "#263b5b".to_owned(),
@@ -1849,7 +2022,7 @@ mod tests {
 
         let mut second_payload = sample_credential("Legacy conflict two", "secret-two");
         second_payload.tags = vec![crate::core::dto::CredentialTagDto {
-            id: "legacy-tag-conflict".to_owned(),
+            id: "00000000-0000-0000-0000-000000000002".to_owned(),
             name: "Different name".to_owned(),
             text_color: "#ffffff".to_owned(),
             background_color: "#263b5b".to_owned(),
@@ -1890,7 +2063,7 @@ mod tests {
     fn credential_payload_rejects_unsafe_tag_colors() -> Result<()> {
         let mut payload = sample_credential("Tagged entry", "secret");
         payload.tags.push(crate::core::dto::CredentialTagDto {
-            id: "tag-1".to_owned(),
+            id: "00000000000000000000000000000003".to_owned(),
             name: "Finance".to_owned(),
             text_color: "#ffffff".to_owned(),
             background_color: "red;display:none".to_owned(),

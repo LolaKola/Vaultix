@@ -2,6 +2,7 @@ mod commands;
 mod core;
 mod security;
 mod services;
+mod storage;
 mod vault;
 
 use tauri::{Emitter, Manager};
@@ -98,6 +99,8 @@ pub fn run() -> tauri::Result<()> {
             commands::clipboard::copy_generated_password,
             commands::clipboard_clear::clear_sensitive_clipboard,
             commands::window::show_main_window,
+            commands::backups::create_vault_backup,
+            commands::backups::restore_vault_backup,
             commands::vault::get_vault_status,
             commands::passwords::create_credential,
             commands::passwords::list_credentials,

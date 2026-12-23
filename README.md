@@ -210,6 +210,10 @@ added when the Android build pipeline is introduced.
   `npm run test:rust`           Run Rust tests
   `npm run check:all`           Run the configured project checks
 
+## 🧪 Windows Manual Verification
+
+Before testing desktop features, follow the [Windows manual checklist](docs/testing/windows-manual-checklist.md). The actual SQLite location and encrypted storage layout are documented in [Storage Layout](docs/security/storage-layout.md).
+
 ## 🤖 CI --- Continuous Integration
 
 GitHub Actions will be used to automate project validation on pushes and

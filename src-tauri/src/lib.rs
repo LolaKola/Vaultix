@@ -33,6 +33,22 @@ pub fn run() -> tauri::Result<()> {
             #[cfg(desktop)]
             services::system_tray::initialize(app)?;
 
+            // Win32 hotkeys работают независимо от того, скрыто ли основное окно Vaultix.
+            #[cfg(target_os = "windows")]
+            {
+                match services::system_hotkeys::SystemHotkeys::initialize(app.handle().clone()) {
+                    Ok(hotkeys) => {
+                        app.manage(hotkeys);
+                    }
+                    Err(error) => {
+                        // Сбой регистрации hotkeys не должен мешать запуску основного Vault.
+                        eprintln!(
+                            "Vaultix: не удалось включить глобальные горячие клавиши: {error:#}"
+                        );
+                    }
+                }
+            }
+
             Ok(())
         })
         // Закрытие главного окна сворачивает приложение в трей и блокирует Vault.
@@ -95,6 +111,11 @@ pub fn run() -> tauri::Result<()> {
     // Гарантированно очищаем Master Key, временный generator cache и clipboard при завершении процесса.
     app.run(|app, event| {
         if let tauri::RunEvent::ExitRequested { .. } = event {
+            #[cfg(target_os = "windows")]
+            if let Some(hotkeys) = app.try_state::<services::system_hotkeys::SystemHotkeys>() {
+                hotkeys.shutdown();
+            }
+
             if let Some(manager) = app.try_state::<vault::manager::VaultManager>() {
                 let _ = manager.lock_vault();
             }

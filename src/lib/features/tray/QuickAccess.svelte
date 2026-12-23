@@ -301,6 +301,12 @@
     <p class:error={messageIsError} class="quick-feedback" role="status">{message}</p>
   {/if}
 
+  <div class="quick-hotkeys" aria-label="Глобальные сочетания клавиш">
+    <span><kbd>Ctrl + Alt + Space</kbd> Быстрый доступ</span>
+    <span><kbd>Ctrl + Alt + L</kbd> Заблокировать Vault</span>
+    <span><kbd>Ctrl + Alt + O</kbd> Открыть главное окно</span>
+  </div>
+
   <footer class="quick-footer">
     <span>Только локальное хранилище</span>
     <button type="button" onclick={openMainWindow}>Открыть Vaultix</button>
@@ -346,6 +352,9 @@
   .quick-actions button:disabled, .quick-save-button:disabled { opacity: .45; cursor: not-allowed; }
   .quick-feedback { margin: 0; color: #79d6b6; font-size: 10px; line-height: 1.5; }
   .quick-feedback.error { color: #f08b94; }
+  .quick-hotkeys { display: grid; gap: 5px; padding: 9px 10px; border: 1px solid #25364a; border-radius: 8px; color: #8293a9; background: rgba(255,255,255,.02); font-size: 9px; }
+  .quick-hotkeys span { display: flex; align-items: center; gap: 8px; }
+  .quick-hotkeys kbd { min-width: 112px; padding: 3px 5px; border: 1px solid #3b4b61; border-radius: 5px; color: #c6d3e3; background: #202d3f; font: inherit; font-size: 8px; text-align: center; }
   .quick-footer { gap: 8px; margin-top: auto; padding-top: 10px; border-top: 1px solid #253346; color: #73859b; font-size: 9px; }
   .quick-footer button { padding: 5px 0; border: 0; color: #81adf2; background: transparent; cursor: pointer; font: inherit; font-size: 9px; }
 </style>

@@ -10,12 +10,24 @@ use crate::{services::clipboard::ClipboardProtection, vault::manager::VaultManag
 
 /// Создаём системное меню и иконку Vaultix при запуске Desktop-приложения.
 pub fn initialize(app: &mut App) -> tauri::Result<()> {
-    let open_main = MenuItem::with_id(app, "open-main", "Открыть Vaultix", true, None::<&str>)?;
-    let open_quick = MenuItem::with_id(app, "open-quick", "Быстрый доступ", true, None::<&str>)?;
+    let open_main = MenuItem::with_id(
+        app,
+        "open-main",
+        "Открыть Vaultix    Ctrl+Alt+O",
+        true,
+        None::<&str>,
+    )?;
+    let open_quick = MenuItem::with_id(
+        app,
+        "open-quick",
+        "Быстрый доступ    Ctrl+Alt+Space",
+        true,
+        None::<&str>,
+    )?;
     let lock = MenuItem::with_id(
         app,
         "lock-vault",
-        "Заблокировать хранилище",
+        "Заблокировать хранилище    Ctrl+Alt+L",
         true,
         None::<&str>,
     )?;
@@ -68,7 +80,7 @@ pub fn initialize(app: &mut App) -> tauri::Result<()> {
 }
 
 /// Показываем основное окно и скрываем Quick Access, если оно открыто.
-fn open_main_window(app: &AppHandle) {
+pub(crate) fn open_main_window(app: &AppHandle) {
     if let Some(quick_window) = app.get_webview_window("quick-access") {
         let _ = quick_window.hide();
     }
@@ -81,14 +93,18 @@ fn open_main_window(app: &AppHandle) {
 }
 
 /// Открываем или скрываем компактное окно Quick Access.
-fn toggle_quick_access(app: AppHandle) {
+pub(crate) fn toggle_quick_access(app: AppHandle) {
     if let Some(window) = app.get_webview_window("quick-access") {
         let is_visible = match window.is_visible() {
             Ok(is_visible) => is_visible,
             Err(_) => false,
         };
+        let is_focused = match window.is_focused() {
+            Ok(is_focused) => is_focused,
+            Err(_) => false,
+        };
 
-        if is_visible {
+        if is_visible && is_focused {
             let _ = window.hide();
         } else {
             let _ = window.show();
@@ -127,7 +143,7 @@ fn open_quick_access(app: AppHandle) {
 }
 
 /// Блокируем сессию в отдельном потоке и сообщаем обо всех открытых окнах.
-fn lock_vault_from_tray(app: AppHandle) {
+pub(crate) fn lock_vault_from_tray(app: AppHandle) {
     let manager = app.state::<VaultManager>().inner().clone();
     let clipboard = app.state::<ClipboardProtection>().inner().clone();
 

@@ -6,10 +6,12 @@ The Desktop application registers a native Tauri tray icon during setup. The ico
 
 The tray menu provides:
 
-- Open Vaultix: restores and focuses the main window.
-- Quick Access: opens the compact password utility.
-- Lock Vault: clears the Vault session, clipboard lease and the cached generator result.
+- Open Vaultix (Ctrl+Alt+O): restores and focuses the main window.
+- Quick Access (Ctrl+Alt+Space): opens or hides the compact password utility.
+- Lock Vault (Ctrl+Alt+L): clears the Vault session, clipboard lease and the cached generator result.
 - Exit: locks the Vault, clears temporary secrets and exits the process.
+
+The global shortcuts are registered with the Windows RegisterHotKey API on a dedicated message thread. If another process has already registered a combination, Vaultix keeps running and the corresponding tray menu command remains available. The thread unregisters successfully registered combinations during normal shutdown.
 
 Closing the main window hides it into the tray and locks the Vault. Closing Quick Access only hides that compact window. The tray handle is retained in Tauri application state for the full process lifetime.
 
@@ -33,4 +35,4 @@ The two windows synchronize lock state and credential changes through app-scoped
 
 ## Remaining desktop quick-access work
 
-Global keyboard shortcuts and Windows Widgets integration (Win+W) are separate milestones. A tray popup is not a Windows Widget and does not register a Widgets surface.
+The current shortcuts are fixed defaults and are not yet user-configurable. Windows Widgets integration (Win+W) remains a separate milestone. A tray popup is not a Windows Widget and does not register a Widgets surface.

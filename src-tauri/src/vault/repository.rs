@@ -18,6 +18,10 @@ use super::{
 
 const CURRENT_SCHEMA_VERSION: i64 = 5;
 
+// Фиксированный SQLite header и минимальный размер его структуры.
+const SQLITE_DATABASE_HEADER: &[u8; 16] = b"SQLite format 3\0";
+const SQLITE_HEADER_LENGTH: usize = 100;
+
 const INITIAL_MIGRATION: &str = include_str!("../../migrations/0001_initial.sql");
 const ENVELOPE_MIGRATION: &str = include_str!("../../migrations/0002_envelope_records.sql");
 const SESSION_SECURITY_MIGRATION: &str = include_str!("../../migrations/0003_session_security.sql");
@@ -683,6 +687,31 @@ impl VaultRepository {
     }
 }
 
+/// Нормализуем только служебные байты заголовка SQLite для in-memory deserialize.
+///
+/// sqlite3_deserialize() не открывает базу в WAL mode. Байты 18 и 19 отвечают
+/// за версии read/write формата; значение 1 переключает копию в rollback mode.
+/// Содержимое страниц, таблиц и пользовательских данных не меняется.
+fn normalize_sqlite_journal_header(snapshot: &mut [u8]) -> Result<()> {
+    ensure!(
+        snapshot.len() >= SQLITE_HEADER_LENGTH,
+        "Заголовок SQLite snapshot обрезан"
+    );
+    ensure!(
+        snapshot.get(..SQLITE_DATABASE_HEADER.len()) == Some(SQLITE_DATABASE_HEADER.as_slice()),
+        "Snapshot не является файлом SQLite"
+    );
+    ensure!(
+        matches!(snapshot[18], 1 | 2) && matches!(snapshot[19], 1 | 2),
+        "Snapshot содержит неподдерживаемые версии формата SQLite"
+    );
+
+    snapshot[18] = 1;
+    snapshot[19] = 1;
+
+    Ok(())
+}
+
 /// Изолированно десериализуем SQLite snapshot и проверяем текущую схему и quick_check.
 fn deserialize_snapshot(snapshot: &[u8]) -> Result<Connection> {
     ensure!(
@@ -690,10 +719,21 @@ fn deserialize_snapshot(snapshot: &[u8]) -> Result<Connection> {
         "Размер SQLite snapshot некорректен"
     );
 
+    // Нормализуем очищаемую копию: исходный расшифрованный backup не мутируем.
+    // Это также сохраняет поддержку уже созданных .vxb с WAL-mode header.
+    let mut normalized_snapshot = Zeroizing::new(snapshot.to_vec());
+    normalize_sqlite_journal_header(normalized_snapshot.as_mut_slice())
+        .context("Не удалось нормализовать заголовок SQLite snapshot")?;
+
     let mut connection = Connection::open_in_memory()
         .context("Не удалось создать SQLite memory DB для проверки резервной копии")?;
     connection
-        .deserialize_read_exact(MAIN_DB, Cursor::new(snapshot), snapshot.len(), false)
+        .deserialize_read_exact(
+            MAIN_DB,
+            Cursor::new(normalized_snapshot.as_slice()),
+            normalized_snapshot.len(),
+            false,
+        )
         .context("Не удалось прочитать SQLite snapshot резервной копии")?;
     validate_schema(&connection, CURRENT_SCHEMA_VERSION)?;
 
@@ -833,12 +873,44 @@ mod tests {
     use super::{
         CURRENT_SCHEMA_VERSION, ENVELOPE_MIGRATION, INITIAL_MIGRATION, SESSION_SECURITY_MIGRATION,
         TAG_CATALOG_MIGRATION, TAG_ID_COMPAT_MIGRATION, apply_migrations,
+        normalize_sqlite_journal_header,
     };
 
     use crate::vault::validation::validate_schema;
 
     use anyhow::Result;
     use rusqlite::Connection;
+
+    #[test]
+    fn wal_snapshot_header_is_normalized_to_rollback_journal_mode() -> Result<()> {
+        let mut snapshot = vec![0_u8; 100];
+        snapshot[..16].copy_from_slice(b"SQLite format 3\0");
+        snapshot[18] = 2;
+        snapshot[19] = 2;
+        snapshot[20] = 0xA5;
+
+        normalize_sqlite_journal_header(&mut snapshot)?;
+
+        assert_eq!(&snapshot[18..20], &[1, 1]);
+        // Нормализатор не должен менять байты за пределами версии журнала.
+        assert_eq!(snapshot[20], 0xA5);
+        Ok(())
+    }
+
+    #[test]
+    fn sqlite_snapshot_header_validation_rejects_invalid_input() {
+        let mut truncated = vec![0_u8; 99];
+        assert!(normalize_sqlite_journal_header(&mut truncated).is_err());
+
+        let mut invalid_signature = vec![0_u8; 100];
+        assert!(normalize_sqlite_journal_header(&mut invalid_signature).is_err());
+
+        let mut unsupported_version = vec![0_u8; 100];
+        unsupported_version[..16].copy_from_slice(b"SQLite format 3\0");
+        unsupported_version[18] = 3;
+        unsupported_version[19] = 2;
+        assert!(normalize_sqlite_journal_header(&mut unsupported_version).is_err());
+    }
 
     #[test]
     fn initial_migration_is_transactional_and_idempotent() -> Result<()> {

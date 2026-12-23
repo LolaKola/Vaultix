@@ -1,10 +1,22 @@
 mod commands;
 mod core;
+mod vault;
+
+use tauri::Manager;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() -> tauri::Result<()> {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        // Создаём локальную БД и применяем миграции до регистрации IPC-команд.
+        // При повреждённой или несовместимой схеме приложение не продолжает работу.
+        .setup(|app| {
+            let app_data_dir = app.path().app_data_dir()?;
+            let vault_manager = vault::manager::VaultManager::initialize(app_data_dir)?;
+
+            app.manage(vault_manager);
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             commands::app::get_app_info,
             commands::vault::get_vault_status

@@ -88,7 +88,7 @@ shared business logic.
   UI                         CSS / platform-adaptive design
   Desktop target             Windows 11 x64
   Mobile target              Android
-  Database                   SQLite --- planned
+  Database                   SQLite (versioned schema/bootstrap implemented)
   Key derivation             Argon2id --- planned
   Authenticated encryption   XChaCha20-Poly1305 --- planned
 
@@ -148,6 +148,11 @@ Vaultix follows a modular **Frontend / Backend** architecture.
 -   Backups must be encrypted and integrity-protected.
 -   Platform-specific secure-storage features must be isolated behind
     backend interfaces.
+
+The current SQLite stage creates and validates the schema only. It does
+not yet create a vault or accept credential data. Entry and category
+payloads are reserved for authenticated ciphertext; encryption is a
+separate upcoming milestone.
 
 ## 🚀 Getting Started
 
@@ -238,8 +243,9 @@ Planned workflow location:
 -   [ ] 🧭 Frontend architecture
 -   [ ] ⚙️ Modular Rust backend architecture
 -   [ ] 🔌 Typed and validated IPC contracts
+-   [x] 🗄️ SQLite storage bootstrap and versioned schema
 -   [ ] 🔐 Cryptographic engine and key hierarchy
--   [ ] 🗄️ Encrypted vault storage
+-   [ ] 🔒 Encrypted vault storage
 -   [ ] 🔑 Master Password authentication and vault lifecycle
 -   [ ] 🗂️ Credential management, categories and search
 -   [ ] 🎲 Password generator and strength analysis

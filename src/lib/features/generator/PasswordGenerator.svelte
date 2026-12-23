@@ -122,7 +122,7 @@
       <fieldset class="generator-character-options">
         <legend>Используемые символы</legend>
 
-        <label class="generator-option" class:option-enabled={uppercase}>
+        <label class={uppercase ? "generator-option option-enabled" : "generator-option"}>
           <input type="checkbox" bind:checked={uppercase} />
           <span class="generator-option-check" aria-hidden="true"></span>
           <span class="generator-option-copy">
@@ -131,7 +131,7 @@
           </span>
         </label>
 
-        <label class="generator-option" class:option-enabled={lowercase}>
+        <label class={lowercase ? "generator-option option-enabled" : "generator-option"}>
           <input type="checkbox" bind:checked={lowercase} />
           <span class="generator-option-check" aria-hidden="true"></span>
           <span class="generator-option-copy">
@@ -140,7 +140,7 @@
           </span>
         </label>
 
-        <label class="generator-option" class:option-enabled={numbers}>
+        <label class={numbers ? "generator-option option-enabled" : "generator-option"}>
           <input type="checkbox" bind:checked={numbers} />
           <span class="generator-option-check" aria-hidden="true"></span>
           <span class="generator-option-copy">
@@ -149,7 +149,7 @@
           </span>
         </label>
 
-        <label class="generator-option" class:option-enabled={symbols}>
+        <label class={symbols ? "generator-option option-enabled" : "generator-option"}>
           <input type="checkbox" bind:checked={symbols} />
           <span class="generator-option-check" aria-hidden="true"></span>
           <span class="generator-option-copy">

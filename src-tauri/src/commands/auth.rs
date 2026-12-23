@@ -1,11 +1,7 @@
 use anyhow::Result;
 
 use crate::{
-    core::dto::{
-        CreateVaultRequestDto,
-        UnlockVaultRequestDto,
-        VaultRuntimeStatusDto,
-    },
+    core::dto::{CreateVaultRequestDto, UnlockVaultRequestDto, VaultRuntimeStatusDto},
     vault::manager::VaultManager,
 };
 
@@ -19,17 +15,9 @@ where
 {
     let result = tauri::async_runtime::spawn_blocking(operation)
         .await
-        .map_err(|error| {
-            format!(
-                "Не удалось выполнить операцию «{action}»: {error}"
-            )
-        })?;
+        .map_err(|error| format!("Не удалось выполнить операцию «{action}»: {error}"))?;
 
-    result.map_err(|error| {
-        format!(
-            "Не удалось {action}: {error:#}"
-        )
-    })
+    result.map_err(|error| format!("Не удалось {action}: {error:#}"))
 }
 
 /// Создаём Vault и открываем его в текущей сессии.
@@ -40,11 +28,7 @@ pub async fn create_vault(
 ) -> Result<VaultRuntimeStatusDto, String> {
     let manager = manager.inner().clone();
 
-    run_blocking(
-        move || manager.create_vault(request),
-        "создать хранилище",
-    )
-    .await
+    run_blocking(move || manager.create_vault(request), "создать хранилище").await
 }
 
 /// Проверяем мастер-пароль и открываем существующий Vault.
@@ -55,11 +39,7 @@ pub async fn unlock_vault(
 ) -> Result<VaultRuntimeStatusDto, String> {
     let manager = manager.inner().clone();
 
-    run_blocking(
-        move || manager.unlock_vault(request),
-        "разблокировать хранилище",
-    )
-    .await
+    run_blocking(move || manager.unlock_vault(request), "разблокировать хранилище").await
 }
 
 /// Закрываем Vault и удаляем Master Key из активной сессии.

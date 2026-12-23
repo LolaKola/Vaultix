@@ -6,16 +6,16 @@
 
   type Props = {
     entries: VaultEntryViewModel[];
-    selectedEntryId?: number;
+    selectedEntryId?: string;
     searchQuery?: string;
     favoritesOnly?: boolean;
-    onFavorite: (entryId: number) => void;
+    onFavorite: (entryId: string) => void;
     onFilter: () => void;
   };
 
   let {
     entries,
-    selectedEntryId = $bindable(0),
+    selectedEntryId = $bindable(""),
     searchQuery = $bindable(""),
     favoritesOnly = false,
     onFavorite,
@@ -37,7 +37,7 @@
     });
   });
 
-  function selectEntry(entryId: number): void {
+  function selectEntry(entryId: string): void {
     selectedEntryId = entryId;
   }
 
@@ -110,6 +110,6 @@
 
   <div class="table-footer">
     <span>Показано <strong>{filteredEntries.length}</strong> из {entries.length} записей</span>
-    <span class="sync-label"><span></span> Локальный предпросмотр</span>
+    <span class="sync-label"><span></span> Зашифрованное хранилище</span>
   </div>
 </section>

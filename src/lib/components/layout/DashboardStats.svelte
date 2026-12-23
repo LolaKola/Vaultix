@@ -34,7 +34,7 @@
 
     <span class="dashboard-preview-status">
       <span></span>
-      DEMO PREVIEW
+      ENCRYPTED VAULT
     </span>
   </div>
 

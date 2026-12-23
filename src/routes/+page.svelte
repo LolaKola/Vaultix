@@ -15,23 +15,38 @@
   import NotificationHost from "$lib/components/feedback/NotificationHost.svelte";
   import { APP_NAVIGATION, type AppSection } from "$lib/types/app";
   import { appState, notify } from "$lib/stores/app.svelte";
-  import { vaultState, getFavoriteCount, addDemoEntry, toggleFavorite } from "$lib/stores/vault.svelte";
   import {
-      getAppInfo,
-      getVaultStatus,
-      lockVault
+    vaultState,
+    getFavoriteCount,
+    setVaultEntries,
+    upsertVaultEntry,
+    removeVaultEntryFromState
+  } from "$lib/stores/vault.svelte";
+  import {
+    getAppInfo,
+    getVaultStatus,
+    lockVault
   } from "$lib/services/commands";
-
-  import type {
-      VaultRuntimeStatusDto
-  } from "$lib/types/ipc";
+  import {
+    loadVaultEntries,
+    createVaultEntry,
+    updateVaultEntry,
+    removeVaultEntry
+  } from "$lib/services/vault.service";
+  import type { CredentialPayloadDto, CredentialRecordType, VaultRuntimeStatusDto } from "$lib/types/ipc";
+  import type { VaultEntryViewModel } from "$lib/types/vault";
   import { settingsState } from "$lib/stores/settings.svelte";
 
-  // Вспомогательные поля формы остаются локальными и не содержат секретов.
+  // Поля формы живут только в памяти компонента и очищаются после сохранения.
   let newTitle = $state("");
   let newUsername = $state("");
+  let newPassword = $state("");
   let newWebsite = $state("");
+  let newNotes = $state("");
   let newCategory = $state("Личные");
+  let newRecordType = $state<string>("login");
+  let editingEntryId = $state<string | null>(null);
+  let isSavingEntry = $state(false);
 
   const categoryOptions = [
     { value: "Работа", label: "Работа" },
@@ -40,23 +55,19 @@
     { value: "Социальные", label: "Социальные" }
   ];
 
+  const recordTypeOptions = [
+    { value: "login", label: "Учётная запись" },
+    { value: "secure_note", label: "Защищённая заметка" },
+    { value: "wifi", label: "Wi-Fi" },
+    { value: "ssh_api_key", label: "SSH / API Key" },
+    { value: "bank_card", label: "Банковская карта" },
+    { value: "identity", label: "Личные данные" },
+    { value: "license", label: "Лицензия / Software Key" },
+    { value: "server", label: "Сервер / RDP" },
+    { value: "passkey", label: "Passkey" }
+  ];
+
   let favoriteCount = $derived(getFavoriteCount());
-
-  // При запуске сверяем UI с реальным состоянием Rust Backend.
-  onMount(() => {
-    void Promise.all([getAppInfo(), getVaultStatus()])
-      .then(([appInfo, vaultStatus]) => {
-        appState.backend.appInfo = appInfo;
-        appState.backend.vaultStatus = vaultStatus;
-        appState.backend.error = null;
-      })
-      .catch((error: unknown) => {
-        appState.backend.error =
-          error instanceof Error ? error.message : "Не удалось связаться с Rust Backend";
-        notify(appState.backend.error, "error");
-      });
-  });
-
   let selectedEntry = $derived(
     vaultState.entries.find((entry) => entry.id === vaultState.selectedEntryId) ?? vaultState.entries[0]
   );
@@ -65,79 +76,221 @@
     APP_NAVIGATION.find((item) => item.id === appState.activeSection)?.label ?? "Обзор"
   );
 
-  // Все переходы проходят через один обработчик, включая выбор категории.
+  async function refreshEntries(): Promise<void> {
+    const entries = await loadVaultEntries();
+    setVaultEntries(entries);
+  }
+
+  // При запуске UI синхронизируем список только с реально разблокированным Vault.
+  onMount(() => {
+    void Promise.all([getAppInfo(), getVaultStatus()])
+      .then(async ([appInfo, vaultStatus]) => {
+        appState.backend.appInfo = appInfo;
+        appState.backend.vaultStatus = vaultStatus;
+        appState.backend.error = null;
+
+        if (vaultStatus.unlocked) {
+          await refreshEntries();
+        } else {
+          setVaultEntries([]);
+        }
+      })
+      .catch((error: unknown) => {
+        appState.backend.error =
+          error instanceof Error ? error.message : "Не удалось связаться с Rust Backend";
+        notify(appState.backend.error, "error");
+      });
+  });
+
   function selectSection(section: AppSection, search = ""): void {
     appState.activeSection = section;
     vaultState.searchQuery = search;
   }
 
-  // Получаем подтверждённый статус после успешного создания или открытия Vault.
-  function handleVaultAuthenticated(
-      status: VaultRuntimeStatusDto
-  ): void {
-      appState.backend.vaultStatus = status;
-      appState.backend.error = null;
-      appState.showVaultAccess = false;
-      appState.showCreateModal = false;
+  // После авторизации загружаем расшифрованные записи из защищённого Backend.
+  async function handleVaultAuthenticated(status: VaultRuntimeStatusDto): Promise<void> {
+    appState.backend.vaultStatus = status;
+    appState.backend.error = null;
+    appState.showVaultAccess = false;
+    appState.showCreateModal = false;
 
-      selectSection("overview");
-
-      notify("Хранилище разблокировано");
+    try {
+      await refreshEntries();
+    } catch (error: unknown) {
+      notify(error instanceof Error ? error.message : "Не удалось загрузить записи", "error");
+    }
+    selectSection("overview");
+    notify("Хранилище разблокировано");
   }
 
-  // Сначала блокируем Rust-сессию, затем возвращаем пользователя на экран доступа.
   async function lockVaultAndShowAccess(): Promise<void> {
-      try {
-          const status = await lockVault();
-
-          appState.backend.vaultStatus = status;
-          appState.showVaultAccess = true;
-          appState.showCreateModal = false;
-
-          selectSection("overview");
-      } catch (error: unknown) {
-          const message = error instanceof Error
-              ? error.message
-              : "Не удалось заблокировать хранилище.";
-
-          notify(message, "error");
-      }
+    try {
+      const status = await lockVault();
+      appState.backend.vaultStatus = status;
+      setVaultEntries([]);
+      resetEntryForm();
+      appState.showVaultAccess = true;
+      appState.showCreateModal = false;
+      selectSection("overview");
+    } catch (error: unknown) {
+      const message = error instanceof Error
+        ? error.message
+        : "Не удалось заблокировать хранилище.";
+      notify(message, "error");
+    }
   }
 
-  // Запись добавляется только в демонстрационное состояние в памяти.
-  function createEntry(event: SubmitEvent): void {
+  function resetEntryForm(): void {
+    newTitle = "";
+    newUsername = "";
+    newPassword = "";
+    newWebsite = "";
+    newNotes = "";
+    newCategory = "Личные";
+    newRecordType = "login";
+    editingEntryId = null;
+  }
+
+  function openCreateModal(): void {
+    resetEntryForm();
+    appState.showCreateModal = true;
+  }
+
+  function openEditModal(entry: VaultEntryViewModel): void {
+    newTitle = entry.title;
+    newUsername = entry.username;
+    newPassword = entry.password;
+    newWebsite = entry.website;
+    newNotes = entry.notes;
+    newCategory = entry.category || "Личные";
+    newRecordType = entry.recordType;
+    editingEntryId = entry.id;
+    appState.showCreateModal = true;
+  }
+
+  function payloadFromEntry(
+    entry: VaultEntryViewModel,
+    favorite = entry.favorite
+  ): CredentialPayloadDto {
+    return {
+      recordType: entry.recordType,
+      title: entry.title,
+      username: entry.username,
+      password: entry.password,
+      website: entry.website,
+      notes: entry.notes,
+      category: entry.category,
+      favorite
+    };
+  }
+
+  // Создание и обновление идут в Rust; UI не подменяет SQLite локальной демо-памятью.
+  async function createEntry(event: SubmitEvent): Promise<void> {
     event.preventDefault();
 
-    if (!newTitle.trim() || !newUsername.trim()) {
-      notify("Заполните название и имя пользователя", "warning");
+    if (!appState.backend.vaultStatus?.unlocked) {
+      notify("Сначала разблокируйте хранилище", "warning");
       return;
     }
 
-    addDemoEntry({
-      title: newTitle,
-      username: newUsername,
-      website: newWebsite,
-      category: newCategory
-    });
+    if (!newTitle.trim()) {
+      notify("Укажите название записи", "warning");
+      return;
+    }
 
-    newTitle = "";
-    newUsername = "";
-    newWebsite = "";
-    newCategory = "Личные";
+    if (newRecordType === "login" && !newPassword) {
+      notify("Для учётной записи требуется пароль", "warning");
+      return;
+    }
 
-    appState.showCreateModal = false;
-    selectSection("all");
-    notify("Демонстрационная запись добавлена");
+    if (isSavingEntry) return;
+    isSavingEntry = true;
+
+    const payload: CredentialPayloadDto = {
+      recordType: newRecordType as CredentialRecordType,
+      title: newTitle.trim(),
+      username: newUsername.trim(),
+      password: newPassword,
+      website: newWebsite.trim(),
+      notes: newNotes,
+      category: newCategory,
+      favorite: editingEntryId
+        ? (vaultState.entries.find((entry) => entry.id === editingEntryId)?.favorite ?? false)
+        : false
+    };
+
+    const wasEditing = editingEntryId !== null;
+    try {
+      const entry = editingEntryId
+        ? await updateVaultEntry(editingEntryId, payload)
+        : await createVaultEntry(payload);
+
+      upsertVaultEntry(entry);
+      resetEntryForm();
+      appState.showCreateModal = false;
+      selectSection("all");
+      notify(wasEditing ? "Запись обновлена" : "Запись сохранена в зашифрованном хранилище");
+    } catch (error: unknown) {
+      notify(
+        error instanceof Error ? error.message : "Не удалось сохранить запись",
+        "error"
+      );
+    } finally {
+      isSavingEntry = false;
+    }
+  }
+
+  async function handleFavorite(entryId: string): Promise<void> {
+    const entry = vaultState.entries.find((candidate) => candidate.id === entryId);
+    if (!entry) return;
+
+    try {
+      const updated = await updateVaultEntry(
+        entry.id,
+        payloadFromEntry(entry, !entry.favorite)
+      );
+      upsertVaultEntry(updated);
+    } catch (error: unknown) {
+      notify(error instanceof Error ? error.message : "Не удалось изменить избранное", "error");
+    }
   }
 
   async function copyUsername(): Promise<void> {
-    if (!selectedEntry) return;
+    if (!selectedEntry || !selectedEntry.username) return;
 
     try {
       await navigator.clipboard.writeText(selectedEntry.username);
-      notify("Логин скопирован");
+      notify("Имя пользователя скопировано");
     } catch {
       notify("Не удалось получить доступ к буферу обмена", "error");
+    }
+  }
+
+  async function copyPassword(): Promise<void> {
+    if (!selectedEntry || !selectedEntry.password) return;
+
+    try {
+      await navigator.clipboard.writeText(selectedEntry.password);
+      notify("Пароль скопирован");
+    } catch {
+      notify("Не удалось получить доступ к буферу обмена", "error");
+    }
+  }
+
+  async function deleteSelectedEntry(): Promise<void> {
+    if (!selectedEntry) return;
+    const entryId = selectedEntry.id;
+
+    if (!window.confirm("Удалить выбранную запись без возможности восстановления из приложения?")) {
+      return;
+    }
+
+    try {
+      await removeVaultEntry(entryId);
+      removeVaultEntryFromState(entryId);
+      notify("Запись удалена");
+    } catch (error: unknown) {
+      notify(error instanceof Error ? error.message : "Не удалось удалить запись", "error");
     }
   }
 
@@ -145,11 +298,15 @@
     if (!selectedEntry) return;
 
     if (action === "favorite") {
-      toggleFavorite(selectedEntry.id);
+      void handleFavorite(selectedEntry.id);
     } else if (action === "copy") {
       void copyUsername();
+    } else if (action === "copyPassword") {
+      void copyPassword();
     } else if (action === "edit") {
-      notify("Редактирование подключим вместе с Backend", "warning");
+      openEditModal(selectedEntry);
+    } else if (action === "delete") {
+      void deleteSelectedEntry();
     }
   }
 </script>
@@ -163,13 +320,7 @@
 </svelte:head>
 
 {#if appState.showVaultAccess}
-  <VaultAccess
-      onPreview={() => {
-          // Демонстрационный Dashboard остаётся доступен отдельно от реального Vault.
-          appState.showVaultAccess = false;
-      }}
-      onAuthenticated={handleVaultAuthenticated}
-  />
+  <VaultAccess onAuthenticated={handleVaultAuthenticated} />
 {:else}
   <div class="app-shell">
   <Sidebar
@@ -198,23 +349,17 @@
             <p>Все ваши важные данные в одном защищённом месте.</p>
           </div>
 
-          <Button class="primary-button" onclick={() => appState.showCreateModal = true}>
+          <Button class="primary-button" onclick={openCreateModal}>
             <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
             Добавить запись
           </Button>
-        </div>
-
-        <div class="demo-warning">
-          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>
-          <span><strong>Демонстрационный режим.</strong> Все записи являются примерами и хранятся только в памяти интерфейса.</span>
-          <button onclick={() => notify("Настоящее хранилище появится после интеграции Backend")}>Подробнее</button>
         </div>
 
         {#if appState.activeSection === "overview"}
           <DashboardStats
             totalEntries={vaultState.entries.length}
             {favoriteCount}
-            onAddEntry={() => (appState.showCreateModal = true)}
+            onAddEntry={openCreateModal}
             onOpenGenerator={() => selectSection("generator")}
           />
         {/if}
@@ -224,9 +369,10 @@
           bind:selectedEntryId={vaultState.selectedEntryId}
           bind:searchQuery={vaultState.searchQuery}
           favoritesOnly={appState.activeSection === "favorites"}
-          onFavorite={toggleFavorite}
+          onFavorite={handleFavorite}
           onCopyUsername={copyUsername}
-          onEdit={() => notify("Редактирование подключим вместе с Backend", "warning")}
+          onCopyPassword={copyPassword}
+          onEdit={() => selectedEntry && openEditModal(selectedEntry)}
           onAction={handleEntryAction}
           onFilter={() => notify("Фильтры появятся после подключения каталога фильтрации", "warning")}
         />
@@ -298,35 +444,39 @@
 </div>
 {/if}
 
-<Dialog bind:open={appState.showCreateModal} title="Добавить учётную запись" class="modal-backdrop">
+<Dialog bind:open={appState.showCreateModal} title={editingEntryId ? "Редактировать запись" : "Добавить запись"} onclose={resetEntryForm} class="modal-backdrop">
   <section class="create-modal">
     <div class="modal-heading">
       <div>
-        <span class="section-overline">НОВАЯ ЗАПИСЬ</span>
-        <h2 id="modal-title">Добавить учётную запись</h2>
-        <p>Создание демонстрационной записи.</p>
+        <span class="section-overline">{editingEntryId ? "ИЗМЕНЕНИЕ ЗАПИСИ" : "НОВАЯ ЗАПИСЬ"}</span>
+        <h2 id="modal-title">{editingEntryId ? "Редактировать запись" : "Добавить запись"}</h2>
+        <p>Данные будут зашифрованы до сохранения в SQLite.</p>
       </div>
-      <IconButton class="icon-button" title="Закрыть" ariaLabel="Закрыть окно" onclick={() => appState.showCreateModal = false}>
+      <IconButton class="icon-button" title="Закрыть" ariaLabel="Закрыть окно" onclick={() => { appState.showCreateModal = false; resetEntryForm(); }}>
         <svg viewBox="0 0 24 24"><path d="m18 6-12 12M6 6l12 12"/></svg>
       </IconButton>
     </div>
 
     <form onsubmit={createEntry}>
-      <Input id="new-entry-title" name="title" autocomplete="off" bind:value={newTitle} label="Название" class="form-label" placeholder="Например, GitHub" required maxLength={80}/>
-      <Input id="new-entry-username" name="username" autocomplete="username" bind:value={newUsername} label="Имя пользователя" class="form-label" placeholder="user@example.com" required maxLength={160}/>
-      <Input id="new-entry-website" name="website" autocomplete="url" type="url" bind:value={newWebsite} label="Веб-сайт" class="form-label" placeholder="https://example.com" maxLength={300}/>
+      <Dropdown id="new-entry-type" bind:value={newRecordType} label="Тип записи" options={recordTypeOptions}/>
+      <Input id="new-entry-title" name="title" autocomplete="off" bind:value={newTitle} label="Название" class="form-label" placeholder="Например, GitHub" required maxLength={160}/>
+      <Input id="new-entry-username" name="username" autocomplete="username" bind:value={newUsername} label="Имя пользователя" class="form-label" placeholder="user@example.com" maxLength={512}/>
+      <Input id="new-entry-password" name="password" type="password" autocomplete="new-password" bind:value={newPassword} label="Пароль / секретный ключ" class="form-label" placeholder="Введите секрет" maxLength={4096}/>
+      <Input id="new-entry-website" name="website" autocomplete="url" type="text" bind:value={newWebsite} label="Веб-сайт / адрес" class="form-label" placeholder="https://example.com" maxLength={2048}/>
+      <label class="form-label" for="new-entry-notes">Защищённая заметка</label>
+      <textarea id="new-entry-notes" name="notes" bind:value={newNotes} maxlength="32768" rows="4" placeholder="Дополнительные данные, recovery codes, параметры доступа..."></textarea>
       <Dropdown id="new-entry-category" bind:value={newCategory} label="Категория" options={categoryOptions}/>
 
       <div class="modal-warning">
-        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>
-        Данные останутся только в памяти интерфейса и будут потеряны после перезапуска.
+        <svg viewBox="0 0 24 24"><path d="M12 3 20 6v5c0 5-3.4 8.5-8 10-4.6-1.5-8-5-8-10V6l8-3Z"/></svg>
+        Каждая запись шифруется отдельным ключом. SQLite не хранит эти поля открытым текстом.
       </div>
 
       <div class="modal-actions">
-        <Button type="button" variant="secondary" class="secondary-button" onclick={() => appState.showCreateModal = false}>Отмена</Button>
-        <Button type="submit" class="primary-button">
+        <Button type="button" variant="secondary" class="secondary-button" onclick={() => { appState.showCreateModal = false; resetEntryForm(); }}>Отмена</Button>
+        <Button type="submit" class="primary-button" disabled={isSavingEntry}>
           <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
-          Добавить
+          {isSavingEntry ? "Сохранение..." : editingEntryId ? "Сохранить изменения" : "Добавить запись"}
         </Button>
       </div>
     </form>
@@ -334,3 +484,24 @@
 </Dialog>
 
 <NotificationHost />
+
+<style>
+  .create-modal textarea {
+    width: 100%;
+    min-height: 92px;
+    resize: vertical;
+    padding: 10px 11px;
+    color: var(--vx-text);
+    background: #121720;
+    border: 1px solid var(--vx-border-strong);
+    border-radius: 8px;
+    outline: none;
+    font: inherit;
+    font-size: 11px;
+  }
+  .create-modal textarea:focus {
+    border-color: var(--vx-accent);
+    box-shadow: 0 0 0 3px rgba(87,152,255,.09);
+  }
+  .create-modal textarea::placeholder { color: var(--vx-text-muted); }
+</style>

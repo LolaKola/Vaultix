@@ -4,13 +4,14 @@ use anyhow::{Context, Result, bail, ensure};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
 
 use super::{
-    models::{VaultMetadata, VaultStorageState},
+    models::{EncryptedCredential, VaultMetadata, VaultStorageState},
     validation::validate_schema,
 };
 
-const CURRENT_SCHEMA_VERSION: i64 = 1;
+const CURRENT_SCHEMA_VERSION: i64 = 2;
 
 const INITIAL_MIGRATION: &str = include_str!("../../migrations/0001_initial.sql");
+const ENVELOPE_MIGRATION: &str = include_str!("../../migrations/0002_envelope_records.sql");
 
 #[derive(Debug, Clone)]
 pub(super) struct VaultRepository {
@@ -158,6 +159,149 @@ impl VaultRepository {
 
         Ok(())
     }
+
+    /// Добавляем новую запись одной транзакцией.
+    pub(super) fn insert_entry(&self, entry: &EncryptedCredential) -> Result<()> {
+        ensure!(
+            entry.payload_version == 2,
+            "Неподдерживаемая версия содержимого записи"
+        );
+        ensure!(!entry.wrapped_dek.is_empty(), "Пустой wrapped DEK");
+        ensure!(!entry.encrypted_payload.is_empty(), "Пустой ciphertext");
+
+        let mut connection = self.open_existing_connection()?;
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+
+        transaction.execute(
+            "
+            INSERT INTO entries (
+                id, record_type, wrapped_dek, encrypted_payload,
+                payload_version, created_at, updated_at
+            )
+            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+            ",
+            params![
+                entry.id,
+                entry.record_type,
+                entry.wrapped_dek,
+                entry.encrypted_payload,
+                entry.payload_version,
+                entry.created_at,
+                entry.updated_at,
+            ],
+        )?;
+
+        transaction.commit()?;
+        Ok(())
+    }
+
+    /// Возвращаем одну зашифрованную запись без расшифрования на уровне SQLite.
+    pub(super) fn get_entry(&self, id: &str) -> Result<Option<EncryptedCredential>> {
+        let connection = self.open_existing_connection()?;
+        validate_schema(&connection, CURRENT_SCHEMA_VERSION)?;
+
+        let entry = connection
+            .query_row(
+                "
+                SELECT id, record_type, wrapped_dek, encrypted_payload,
+                       payload_version, created_at, updated_at
+                FROM entries
+                WHERE id = ?1
+                ",
+                [id],
+                map_encrypted_credential,
+            )
+            .optional()?;
+
+        Ok(entry)
+    }
+
+    /// Возвращаем зашифрованные строки; фильтрация по секретным полям выполняется только после расшифрования.
+    pub(super) fn list_entries(&self) -> Result<Vec<EncryptedCredential>> {
+        let connection = self.open_existing_connection()?;
+        validate_schema(&connection, CURRENT_SCHEMA_VERSION)?;
+
+        let mut statement = connection.prepare(
+            "
+            SELECT id, record_type, wrapped_dek, encrypted_payload,
+                   payload_version, created_at, updated_at
+            FROM entries
+            ORDER BY updated_at DESC, id ASC
+            ",
+        )?;
+
+        let rows = statement.query_map([], map_encrypted_credential)?;
+        let mut entries = Vec::new();
+
+        for row in rows {
+            entries.push(row?);
+        }
+
+        Ok(entries)
+    }
+
+    /// Полностью заменяем конверт записи после успешной проверки старого ciphertext.
+    pub(super) fn update_entry(&self, entry: &EncryptedCredential) -> Result<()> {
+        ensure!(
+            entry.payload_version == 2,
+            "Неподдерживаемая версия содержимого записи"
+        );
+        ensure!(!entry.wrapped_dek.is_empty(), "Пустой wrapped DEK");
+        ensure!(!entry.encrypted_payload.is_empty(), "Пустой ciphertext");
+
+        let mut connection = self.open_existing_connection()?;
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+
+        let changed = transaction.execute(
+            "
+            UPDATE entries
+            SET record_type = ?2,
+                wrapped_dek = ?3,
+                encrypted_payload = ?4,
+                payload_version = ?5,
+                updated_at = ?6
+            WHERE id = ?1
+            ",
+            params![
+                entry.id,
+                entry.record_type,
+                entry.wrapped_dek,
+                entry.encrypted_payload,
+                entry.payload_version,
+                entry.updated_at,
+            ],
+        )?;
+
+        ensure!(changed == 1, "Запись не найдена для обновления");
+
+        transaction.commit()?;
+        Ok(())
+    }
+
+    /// Удаляем запись транзакционно и проверяем количество удалённых строк.
+    pub(super) fn delete_entry(&self, id: &str) -> Result<()> {
+        let mut connection = self.open_existing_connection()?;
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+
+        let changed = transaction.execute("DELETE FROM entries WHERE id = ?1", [id])?;
+        ensure!(changed == 1, "Запись не найдена для удаления");
+
+        transaction.commit()?;
+        Ok(())
+    }
+}
+
+/// Десериализуем только шифротекст и публичные технические поля записи.
+fn map_encrypted_credential(row: &rusqlite::Row<'_>) -> rusqlite::Result<EncryptedCredential> {
+    Ok(EncryptedCredential {
+        id: row.get(0)?,
+        record_type: row.get(1)?,
+        wrapped_dek: row.get(2)?,
+        encrypted_payload: row.get(3)?,
+        payload_version: row.get(4)?,
+        created_at: row.get(5)?,
+        updated_at: row.get(6)?,
+    })
 }
 
 /// Применяем настройки безопасности к каждому соединению SQLite.
@@ -189,22 +333,35 @@ fn apply_migrations(connection: &mut Connection) -> Result<()> {
         );
     }
 
-    if current_version == 0 {
+    let mut version = current_version;
+
+    if version == 0 {
         let transaction = connection.transaction()?;
-
         transaction.execute_batch(INITIAL_MIGRATION)?;
-
-        transaction.pragma_update(None, "user_version", CURRENT_SCHEMA_VERSION)?;
-
+        transaction.pragma_update(None, "user_version", 1_i64)?;
         transaction.commit()?;
+        version = 1;
     }
+
+    if version == 1 {
+        let transaction = connection.transaction()?;
+        transaction.execute_batch(ENVELOPE_MIGRATION)?;
+        transaction.pragma_update(None, "user_version", CURRENT_SCHEMA_VERSION)?;
+        transaction.commit()?;
+        version = CURRENT_SCHEMA_VERSION;
+    }
+
+    ensure!(
+        version == CURRENT_SCHEMA_VERSION,
+        "Не удалось применить все миграции SQLite"
+    );
 
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{CURRENT_SCHEMA_VERSION, INITIAL_MIGRATION, apply_migrations};
+    use super::{CURRENT_SCHEMA_VERSION, ENVELOPE_MIGRATION, INITIAL_MIGRATION, apply_migrations};
 
     use crate::vault::validation::validate_schema;
 
@@ -250,6 +407,8 @@ mod tests {
         assert!(!entry_columns.iter().any(|column| column == "username"));
 
         assert!(!entry_columns.iter().any(|column| column == "title"));
+        assert!(entry_columns.iter().any(|column| column == "record_type"));
+        assert!(entry_columns.iter().any(|column| column == "wrapped_dek"));
 
         let payload_type: String = connection.query_row(
             "
@@ -262,6 +421,33 @@ mod tests {
         )?;
 
         assert_eq!(payload_type.to_ascii_uppercase(), "BLOB");
+
+        Ok(())
+    }
+
+    #[test]
+    fn version_one_database_upgrades_to_envelope_schema() -> Result<()> {
+        let mut connection = Connection::open_in_memory()?;
+        connection.execute_batch(INITIAL_MIGRATION)?;
+        connection.pragma_update(None, "user_version", 1_i64)?;
+
+        apply_migrations(&mut connection)?;
+        validate_schema(&connection, CURRENT_SCHEMA_VERSION)?;
+
+        let version: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+        assert_eq!(version, 2);
+
+        let wrapped_dek_exists: i64 = connection.query_row(
+            "
+            SELECT EXISTS(
+                SELECT 1 FROM pragma_table_info('entries') WHERE name = 'wrapped_dek'
+            )
+            ",
+            [],
+            |row| row.get(0),
+        )?;
+        assert_eq!(wrapped_dek_exists, 1);
+        assert!(ENVELOPE_MIGRATION.contains("wrapped_dek BLOB"));
 
         Ok(())
     }

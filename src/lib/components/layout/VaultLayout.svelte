@@ -5,11 +5,12 @@
 
   type Props = {
     entries: VaultEntryViewModel[];
-    selectedEntryId?: number;
+    selectedEntryId?: string;
     searchQuery?: string;
     favoritesOnly?: boolean;
-    onFavorite: (entryId: number) => void;
+    onFavorite: (entryId: string) => void;
     onCopyUsername: () => void;
+    onCopyPassword: () => void;
     onEdit: () => void;
     onAction: (action: string) => void;
     onFilter: () => void;
@@ -17,11 +18,12 @@
 
   let {
     entries,
-    selectedEntryId = $bindable(0),
+    selectedEntryId = $bindable(""),
     searchQuery = $bindable(""),
     favoritesOnly = false,
     onFavorite,
     onCopyUsername,
+    onCopyPassword,
     onEdit,
     onAction,
     onFilter
@@ -46,6 +48,7 @@
     entry={selectedEntry}
     {onFavorite}
     {onCopyUsername}
+    {onCopyPassword}
     {onEdit}
     {onAction}
   />

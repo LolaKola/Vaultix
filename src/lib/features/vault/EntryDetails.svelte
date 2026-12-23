@@ -4,8 +4,9 @@
 
   type Props = {
     entry: VaultEntryViewModel | undefined;
-    onFavorite: (entryId: number) => void;
+    onFavorite: (entryId: string) => void;
     onCopyUsername: () => void;
+    onCopyPassword: () => void;
     onEdit: () => void;
     onAction: (action: string) => void;
   };
@@ -14,14 +15,19 @@
     entry,
     onFavorite,
     onCopyUsername,
+    onCopyPassword,
     onEdit,
     onAction
   }: Props = $props();
 
+  let showPassword = $state(false);
+
   const menuItems = [
     { id: "copy", label: "Копировать имя пользователя" },
+    { id: "copyPassword", label: "Копировать пароль" },
     { id: "favorite", label: "Переключить избранное" },
-    { id: "edit", label: "Редактировать запись" }
+    { id: "edit", label: "Редактировать запись" },
+    { id: "delete", label: "Удалить запись" }
   ];
 </script>
 
@@ -29,18 +35,18 @@
   {#if entry}
     <div class="details-heading">
       <div>
-        <span class="section-overline">ПРЕДПРОСМОТР</span>
+        <span class="section-overline">ЗАШИФРОВАННАЯ ЗАПИСЬ</span>
         <h2>Детали записи</h2>
       </div>
-      <ContextMenu items={menuItems} onselect={onAction} title="Дополнительные действия"/>
+      <ContextMenu items={menuItems} onselect={onAction} title="Действия с записью"/>
     </div>
 
     <div class="detail-identity">
       <div class="detail-logo" style:--entry-color={entry.color}>{entry.initials}</div>
       <h3>{entry.title}</h3>
-      <span>{entry.category}</span>
+      <span>{entry.category || "Без категории"}</span>
       <button
-        class={`detail-favorite ${entry.favorite ? "favorite-active" : ""}`}
+        class={entry.favorite ? "detail-favorite favorite-active" : "detail-favorite"}
         title={entry.favorite ? "Убрать из избранного" : "Добавить в избранное"}
         aria-label={entry.favorite ? "Убрать из избранного" : "Добавить в избранное"}
         aria-pressed={entry.favorite}
@@ -58,7 +64,7 @@
         <button type="button" onclick={onCopyUsername}>Копировать</button>
       </div>
       <div class="field-value">
-        <span>{entry.username}</span>
+        <span>{entry.username || "Не указано"}</span>
         <svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg>
       </div>
     </div>
@@ -66,24 +72,36 @@
     <div class="detail-field">
       <div class="field-heading">
         <span>Пароль</span>
-        <span class="demo-field-label">НЕ ПОДКЛЮЧЁН</span>
+        <div class="field-actions">
+          <button type="button" onclick={() => showPassword = !showPassword}>
+            {showPassword ? "Скрыть" : "Показать"}
+          </button>
+          <button type="button" onclick={onCopyPassword}>Копировать</button>
+        </div>
       </div>
       <div class="field-value password-value">
-        <span>••••••••••••</span>
+        <span>{showPassword ? (entry.password || "Не указан") : "••••••••••••"}</span>
         <svg viewBox="0 0 24 24"><rect x="3" y="10" width="18" height="11" rx="2"/><path d="M7 10V7a5 5 0 0 1 10 0v3"/></svg>
       </div>
     </div>
 
     <div class="detail-field">
       <div class="field-heading">
-        <span>Веб-сайт</span>
+        <span>Веб-сайт / адрес</span>
         <span>АДРЕС</span>
       </div>
       <div class="field-value">
-        <span class="website-value">{entry.website}</span>
+        <span class="website-value">{entry.website || "Не указан"}</span>
         <svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9"/><path d="M18 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h5"/></svg>
       </div>
     </div>
+
+    {#if entry.notes}
+      <div class="detail-field">
+        <div class="field-heading"><span>Защищённая заметка</span></div>
+        <div class="field-value notes-value"><span>{entry.notes}</span></div>
+      </div>
+    {/if}
 
     <div class="detail-meta">
       <span>Последнее изменение</span>
@@ -95,6 +113,12 @@
       Редактировать запись
     </button>
   {:else}
-    <div class="empty-state"><strong>Выберите запись</strong></div>
+    <div class="empty-state"><strong>Выберите запись</strong><span>Создайте первую запись в своём хранилище.</span></div>
   {/if}
 </aside>
+
+<style>
+  .field-actions { display: inline-flex; align-items: center; gap: 10px; }
+  .notes-value { align-items: flex-start; min-height: 58px; }
+  .notes-value span { white-space: pre-wrap; overflow-wrap: anywhere; }
+</style>

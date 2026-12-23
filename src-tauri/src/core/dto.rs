@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use zeroize::Zeroize;
 
 // Публичная информация приложения. Секреты и пользовательские данные сюда не попадают.
 #[derive(Debug, Clone, Serialize)]
@@ -9,7 +10,7 @@ pub struct AppInfoDto {
     pub platform: String,
 }
 
-// Отражает реальное состояние текущего Backend: хранилище пока не создано.
+// Отражает реальное состояние текущего Backend.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VaultRuntimeStatusDto {
@@ -18,8 +19,7 @@ pub struct VaultRuntimeStatusDto {
     pub storage_ready: bool,
 }
 
-/// Запрос создания хранилища.
-/// Пароли не сериализуются обратно во Frontend и не сохраняются в БД.
+/// Запрос создания хранилища. Мастер-пароль не сериализуется обратно в UI и не сохраняется.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CreateVaultRequestDto {
@@ -34,6 +34,69 @@ pub struct UnlockVaultRequestDto {
     pub master_password: crate::security::secure_memory::SecretString,
 }
 
+/// Содержимое записи. SQLite получает только JSON внутри authenticated ciphertext.
+/// При уничтожении DTO все строковые поля очищаются.
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CredentialPayloadDto {
+    pub record_type: String,
+    pub title: String,
+    pub username: String,
+    pub password: String,
+    pub website: String,
+    pub notes: String,
+    pub category: String,
+    pub favorite: bool,
+}
+
+impl Drop for CredentialPayloadDto {
+    fn drop(&mut self) {
+        self.record_type.zeroize();
+        self.title.zeroize();
+        self.username.zeroize();
+        self.password.zeroize();
+        self.website.zeroize();
+        self.notes.zeroize();
+        self.category.zeroize();
+    }
+}
+
+/// Ответ содержит расшифрованную запись только после проверки активной сессии Vault.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CredentialRecordDto {
+    pub id: String,
+    pub created_at: i64,
+    pub updated_at: i64,
+    #[serde(flatten)]
+    pub payload: CredentialPayloadDto,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateCredentialRequestDto {
+    pub payload: CredentialPayloadDto,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateCredentialRequestDto {
+    pub id: String,
+    pub payload: CredentialPayloadDto,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CredentialIdRequestDto {
+    pub id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchCredentialsRequestDto {
+    pub query: String,
+}
+
 // Настройки генератора приходят из UI как обычные параметры, без секретов.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -45,7 +108,7 @@ pub struct GeneratePasswordRequestDto {
     pub symbols: bool,
 }
 
-// Результат генерации передаётся в UI только после успешного получения случайных байтов ОС.
+// Результат генерации передаётся в UI только после получения случайных байтов ОС.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GeneratedPasswordDto {

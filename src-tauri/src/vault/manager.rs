@@ -1,6 +1,6 @@
 use std::{
     path::PathBuf,
-    sync::{Arc, Mutex, MutexGuard},
+    sync::{Arc, Mutex, MutexGuard, RwLock, RwLockReadGuard, RwLockWriteGuard},
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -8,15 +8,20 @@ use anyhow::{Context, Result, ensure};
 use zeroize::Zeroizing;
 
 use crate::{
-    core::dto::{CreateVaultRequestDto, UnlockVaultRequestDto, VaultRuntimeStatusDto},
+    core::dto::{
+        CreateCredentialRequestDto, CreateVaultRequestDto, CredentialIdRequestDto,
+        CredentialPayloadDto, CredentialRecordDto, SearchCredentialsRequestDto,
+        UnlockVaultRequestDto, UpdateCredentialRequestDto, VaultRuntimeStatusDto,
+    },
     security::{
         crypto,
+        envelope::{self, RECORD_PAYLOAD_VERSION},
         key_derivation::{self, DERIVED_KEY_LENGTH, SALT_LENGTH},
     },
 };
 
 use super::{
-    models::{VaultMetadata, VaultStorageState},
+    models::{EncryptedCredential, VaultMetadata, VaultStorageState},
     repository::VaultRepository,
 };
 
@@ -51,6 +56,8 @@ impl Default for VaultSession {
 pub struct VaultManager {
     repository: VaultRepository,
     session: Arc<Mutex<VaultSession>>,
+    // Read-lock удерживается на весь CRUD-вызов; write-lock блокирует новые операции и ждёт старые.
+    operation_gate: Arc<RwLock<()>>,
 }
 
 impl VaultManager {
@@ -61,7 +68,22 @@ impl VaultManager {
         Ok(Self {
             repository,
             session: Arc::new(Mutex::new(VaultSession::default())),
+            operation_gate: Arc::new(RwLock::new(())),
         })
+    }
+
+    /// Разрешаем параллельные операции с записью, не позволяя заблокировать Vault посреди IPC.
+    fn lock_operation(&self) -> Result<RwLockReadGuard<'_, ()>> {
+        self.operation_gate
+            .read()
+            .map_err(|_| anyhow::anyhow!("Состояние операций Vaultix повреждено"))
+    }
+
+    /// Переход сессии эксклюзивен: сначала завершаются все операции с ключом.
+    fn lock_session_transition(&self) -> Result<RwLockWriteGuard<'_, ()>> {
+        self.operation_gate
+            .write()
+            .map_err(|_| anyhow::anyhow!("Состояние операций Vaultix повреждено"))
     }
 
     /// Безопасно получаем блокировку состояния сессии.
@@ -73,6 +95,7 @@ impl VaultManager {
 
     /// Создаём новый Vault и сразу открываем его в текущей сессии.
     pub fn create_vault(&self, request: CreateVaultRequestDto) -> Result<VaultRuntimeStatusDto> {
+        let _transition = self.lock_session_transition()?;
         let CreateVaultRequestDto {
             master_password,
             confirm_master_password,
@@ -147,6 +170,7 @@ impl VaultManager {
 
     /// Разблокируем существующий Vault мастер-паролем.
     pub fn unlock_vault(&self, request: UnlockVaultRequestDto) -> Result<VaultRuntimeStatusDto> {
+        let _transition = self.lock_session_transition()?;
         let UnlockVaultRequestDto { master_password } = request;
 
         let password = master_password.expose_secret();
@@ -205,9 +229,167 @@ impl VaultManager {
 
     /// Закрываем текущую сессию и уничтожаем Master Key в памяти.
     pub fn lock_vault(&self) -> Result<VaultRuntimeStatusDto> {
+        let _transition = self.lock_session_transition()?;
         self.lock_session()?.master_key = None;
 
         self.read_runtime_status()
+    }
+
+    /// Возвращаем копию Master Key в Zeroizing, не удерживая Mutex во время SQLite I/O.
+    fn active_master_key(&self) -> Result<Zeroizing<[u8; DERIVED_KEY_LENGTH]>> {
+        let session = self.lock_session()?;
+        let master_key = session
+            .master_key
+            .as_ref()
+            .context("Хранилище заблокировано")?;
+
+        Ok(Zeroizing::new(**master_key))
+    }
+
+    /// Создаём запись с независимым DEK. В SQLite попадают только конверты и технические поля.
+    pub fn create_credential(
+        &self,
+        request: CreateCredentialRequestDto,
+    ) -> Result<CredentialRecordDto> {
+        let _operation = self.lock_operation()?;
+        let payload = request.payload;
+        validate_credential_payload(&payload)?;
+
+        let master_key = self.active_master_key()?;
+        let id = generate_record_id()?;
+        let timestamp = current_unix_timestamp()?;
+        let plaintext = Zeroizing::new(
+            serde_json::to_vec(&payload).context("Не удалось сериализовать запись")?,
+        );
+
+        let (wrapped_dek, encrypted_payload) =
+            envelope::seal_record(&master_key, &id, &payload.record_type, plaintext.as_slice())?;
+
+        let entry = EncryptedCredential {
+            id: id.clone(),
+            record_type: payload.record_type.clone(),
+            wrapped_dek,
+            encrypted_payload,
+            payload_version: RECORD_PAYLOAD_VERSION,
+            created_at: timestamp,
+            updated_at: timestamp,
+        };
+
+        self.repository.insert_entry(&entry)?;
+
+        Ok(CredentialRecordDto {
+            id,
+            created_at: timestamp,
+            updated_at: timestamp,
+            payload,
+        })
+    }
+
+    /// Расшифровываем список только при активной сессии; поиск не использует plaintext-индексы.
+    pub fn list_credentials(
+        &self,
+        request: SearchCredentialsRequestDto,
+    ) -> Result<Vec<CredentialRecordDto>> {
+        let _operation = self.lock_operation()?;
+        ensure!(
+            request.query.len() <= 256,
+            "Поисковый запрос слишком длинный"
+        );
+
+        let master_key = self.active_master_key()?;
+        let query = request.query.trim().to_lowercase();
+        let encrypted_entries = self.repository.list_entries()?;
+        let mut records = Vec::with_capacity(encrypted_entries.len());
+
+        for entry in encrypted_entries {
+            let record = decrypt_credential(&master_key, entry)?;
+            let matches = query.is_empty()
+                || record.payload.title.to_lowercase().contains(&query)
+                || record.payload.username.to_lowercase().contains(&query)
+                || record.payload.website.to_lowercase().contains(&query)
+                || record.payload.notes.to_lowercase().contains(&query)
+                || record.payload.category.to_lowercase().contains(&query)
+                || record.payload.record_type.to_lowercase().contains(&query);
+
+            if matches {
+                records.push(record);
+            }
+        }
+
+        Ok(records)
+    }
+
+    /// Получаем одну запись по случайному идентификатору.
+    pub fn get_credential(&self, request: CredentialIdRequestDto) -> Result<CredentialRecordDto> {
+        let _operation = self.lock_operation()?;
+        validate_record_id(&request.id)?;
+
+        let master_key = self.active_master_key()?;
+        let entry = self
+            .repository
+            .get_entry(&request.id)?
+            .context("Запись не найдена")?;
+
+        decrypt_credential(&master_key, entry)
+    }
+
+    /// Обновление проверяет старый конверт и повторно шифрует данные новым DEK.
+    pub fn update_credential(
+        &self,
+        request: UpdateCredentialRequestDto,
+    ) -> Result<CredentialRecordDto> {
+        let _operation = self.lock_operation()?;
+        validate_record_id(&request.id)?;
+        validate_credential_payload(&request.payload)?;
+
+        let master_key = self.active_master_key()?;
+        let existing = self
+            .repository
+            .get_entry(&request.id)?
+            .context("Запись не найдена")?;
+
+        // Не позволяем перезаписать повреждённую или подменённую запись без проверки.
+        let verified_previous = decrypt_credential(&master_key, existing.clone())?;
+        drop(verified_previous);
+
+        let timestamp = current_unix_timestamp()?.max(existing.created_at);
+        let plaintext = Zeroizing::new(
+            serde_json::to_vec(&request.payload).context("Не удалось сериализовать запись")?,
+        );
+
+        let (wrapped_dek, encrypted_payload) = envelope::seal_record(
+            &master_key,
+            &existing.id,
+            &request.payload.record_type,
+            plaintext.as_slice(),
+        )?;
+
+        let replacement = EncryptedCredential {
+            id: existing.id.clone(),
+            record_type: request.payload.record_type.clone(),
+            wrapped_dek,
+            encrypted_payload,
+            payload_version: RECORD_PAYLOAD_VERSION,
+            created_at: existing.created_at,
+            updated_at: timestamp,
+        };
+
+        self.repository.update_entry(&replacement)?;
+
+        Ok(CredentialRecordDto {
+            id: existing.id,
+            created_at: existing.created_at,
+            updated_at: timestamp,
+            payload: request.payload,
+        })
+    }
+
+    /// Удаляем запись только из открытой сессии Vault.
+    pub fn delete_credential(&self, request: CredentialIdRequestDto) -> Result<()> {
+        let _operation = self.lock_operation()?;
+        validate_record_id(&request.id)?;
+        let _master_key = self.active_master_key()?;
+        self.repository.delete_entry(&request.id)
     }
 
     /// Возвращаем состояние SQLite и состояние криптографической сессии.
@@ -218,6 +400,108 @@ impl VaultManager {
 
         Ok(build_status(storage_state, unlocked))
     }
+}
+
+/// Проверяем допустимый тип и ограничения размера до сериализации и шифрования.
+fn validate_credential_payload(payload: &CredentialPayloadDto) -> Result<()> {
+    const ALLOWED_TYPES: &[&str] = &[
+        "login",
+        "secure_note",
+        "wifi",
+        "ssh_api_key",
+        "bank_card",
+        "identity",
+        "license",
+        "server",
+        "passkey",
+    ];
+
+    ensure!(
+        ALLOWED_TYPES.contains(&payload.record_type.as_str()),
+        "Неподдерживаемый тип записи"
+    );
+    ensure!(
+        !payload.title.trim().is_empty(),
+        "Название записи обязательно"
+    );
+    ensure!(
+        payload.title.len() <= 160,
+        "Название записи слишком длинное"
+    );
+    ensure!(
+        payload.username.len() <= 512,
+        "Имя пользователя слишком длинное"
+    );
+    ensure!(payload.password.len() <= 4096, "Пароль слишком длинный");
+    ensure!(payload.website.len() <= 2048, "Адрес сайта слишком длинный");
+    ensure!(payload.notes.len() <= 32 * 1024, "Заметка слишком длинная");
+    ensure!(payload.category.len() <= 80, "Категория слишком длинная");
+
+    Ok(())
+}
+
+/// ID создаётся из 128 случайных бит и передаётся в SQLite как hex-строка.
+fn generate_record_id() -> Result<String> {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut bytes = [0_u8; 16];
+
+    getrandom::fill(&mut bytes)
+        .map_err(|error| anyhow::anyhow!("Не удалось создать ID записи: {error}"))?;
+
+    let mut id = String::with_capacity(32);
+    for byte in bytes {
+        id.push(char::from(HEX[(byte >> 4) as usize]));
+        id.push(char::from(HEX[(byte & 0x0f) as usize]));
+    }
+
+    Ok(id)
+}
+
+/// Проверяем формат ID до обращения к БД.
+fn validate_record_id(id: &str) -> Result<()> {
+    ensure!(
+        id.len() == 32 && id.bytes().all(|byte| byte.is_ascii_hexdigit()),
+        "Некорректный идентификатор записи"
+    );
+    Ok(())
+}
+
+/// Расшифровываем запись с проверкой версии, AAD и совпадения типа.
+fn decrypt_credential(
+    master_key: &[u8; DERIVED_KEY_LENGTH],
+    entry: EncryptedCredential,
+) -> Result<CredentialRecordDto> {
+    ensure!(
+        entry.payload_version == RECORD_PAYLOAD_VERSION,
+        "Версия записи не поддерживается или запись требует миграции"
+    );
+    ensure!(
+        !entry.wrapped_dek.is_empty(),
+        "Запись не содержит обёрнутый DEK"
+    );
+
+    let plaintext = envelope::open_record(
+        master_key,
+        &entry.id,
+        &entry.record_type,
+        &entry.wrapped_dek,
+        &entry.encrypted_payload,
+    )?;
+
+    let payload: CredentialPayloadDto = serde_json::from_slice(&plaintext)
+        .context("Расшифрованное содержимое записи имеет неверный формат")?;
+
+    ensure!(
+        payload.record_type == entry.record_type,
+        "Тип записи не совпадает с аутентифицированным заголовком"
+    );
+
+    Ok(CredentialRecordDto {
+        id: entry.id,
+        created_at: entry.created_at,
+        updated_at: entry.updated_at,
+        payload,
+    })
 }
 
 /// Проверяем формат метаданных до выделения памяти под Argon2id.
@@ -285,11 +569,15 @@ mod tests {
     use anyhow::Result;
 
     use crate::{
-        core::dto::{CreateVaultRequestDto, UnlockVaultRequestDto},
+        core::dto::{
+            CreateCredentialRequestDto, CreateVaultRequestDto, CredentialIdRequestDto,
+            CredentialPayloadDto, SearchCredentialsRequestDto, UnlockVaultRequestDto,
+            UpdateCredentialRequestDto,
+        },
         security::secure_memory::SecretString,
     };
 
-    use super::VaultManager;
+    use super::{RECORD_PAYLOAD_VERSION, VaultManager};
 
     struct TestDirectory {
         path: PathBuf,
@@ -322,6 +610,187 @@ mod tests {
             master_password: SecretString::new(password.clone()),
             confirm_master_password: SecretString::new(password),
         }
+    }
+
+    fn sample_credential(title: &str, password: &str) -> CredentialPayloadDto {
+        CredentialPayloadDto {
+            record_type: "login".to_owned(),
+            title: title.to_owned(),
+            username: "user@example.test".to_owned(),
+            password: password.to_owned(),
+            website: "https://example.test".to_owned(),
+            notes: "private recovery note".to_owned(),
+            category: "Личные".to_owned(),
+            favorite: false,
+        }
+    }
+
+    #[test]
+    fn credential_crud_encrypts_payload_and_searches_only_decrypted_fields() -> Result<()> {
+        let directory = create_test_directory()?;
+        let manager = VaultManager::initialize(directory.path.clone())?;
+        manager.create_vault(create_request())?;
+
+        let created = manager.create_credential(CreateCredentialRequestDto {
+            payload: sample_credential("Private account title", "private-secret-value"),
+        })?;
+
+        assert_eq!(created.payload.title, "Private account title");
+        assert_eq!(created.payload.password, "private-secret-value");
+        assert_eq!(created.id.len(), 32);
+
+        let stored = manager
+            .repository
+            .get_entry(&created.id)?
+            .expect("Inserted credential must exist");
+        let ciphertext = String::from_utf8_lossy(&stored.encrypted_payload);
+        let wrapped_dek = String::from_utf8_lossy(&stored.wrapped_dek);
+
+        assert!(!ciphertext.contains("Private account title"));
+        assert!(!ciphertext.contains("private-secret-value"));
+        assert!(!wrapped_dek.contains("private-secret-value"));
+        assert_eq!(stored.payload_version, RECORD_PAYLOAD_VERSION);
+
+        let search = manager.list_credentials(SearchCredentialsRequestDto {
+            query: "private account".to_owned(),
+        })?;
+        assert_eq!(search.len(), 1);
+        assert_eq!(search[0].id, created.id);
+
+        // Пароли намеренно не участвуют в поиске и не становятся поисковым индексом.
+        let password_search = manager.list_credentials(SearchCredentialsRequestDto {
+            query: "private-secret-value".to_owned(),
+        })?;
+        assert!(password_search.is_empty());
+
+        let mut updated_payload = sample_credential("Renamed account", "rotated-password");
+        updated_payload.favorite = true;
+        let updated = manager.update_credential(UpdateCredentialRequestDto {
+            id: created.id.clone(),
+            payload: updated_payload,
+        })?;
+
+        assert_eq!(updated.payload.title, "Renamed account");
+        assert_eq!(updated.payload.password, "rotated-password");
+        assert!(updated.payload.favorite);
+
+        let loaded = manager.get_credential(CredentialIdRequestDto {
+            id: created.id.clone(),
+        })?;
+        assert_eq!(loaded.payload.password, "rotated-password");
+
+        manager.delete_credential(CredentialIdRequestDto { id: created.id })?;
+        assert!(
+            manager
+                .list_credentials(SearchCredentialsRequestDto {
+                    query: String::new(),
+                })?
+                .is_empty()
+        );
+
+        manager.lock_vault()?;
+        assert!(
+            manager
+                .list_credentials(SearchCredentialsRequestDto {
+                    query: String::new(),
+                })
+                .is_err()
+        );
+
+        Ok(())
+    }
+
+    #[test]
+    fn credential_decryption_rejects_ciphertext_and_aad_tampering() -> Result<()> {
+        let directory = create_test_directory()?;
+        let manager = VaultManager::initialize(directory.path.clone())?;
+        manager.create_vault(create_request())?;
+
+        let created = manager.create_credential(CreateCredentialRequestDto {
+            payload: sample_credential("Tamper test", "never-log-this-secret"),
+        })?;
+
+        let mut corrupted = manager
+            .repository
+            .get_entry(&created.id)?
+            .expect("Inserted credential must exist");
+        corrupted.encrypted_payload[0] ^= 1;
+        manager.repository.update_entry(&corrupted)?;
+
+        assert!(
+            manager
+                .get_credential(CredentialIdRequestDto {
+                    id: created.id.clone(),
+                })
+                .is_err()
+        );
+
+        let aad_record = manager.create_credential(CreateCredentialRequestDto {
+            payload: sample_credential("AAD test", "aad-secret"),
+        })?;
+        let mut aad_tampered = manager
+            .repository
+            .get_entry(&aad_record.id)?
+            .expect("AAD test credential must exist");
+        aad_tampered.record_type = "secure_note".to_owned();
+        manager.repository.update_entry(&aad_tampered)?;
+
+        assert!(
+            manager
+                .get_credential(CredentialIdRequestDto { id: aad_record.id })
+                .is_err()
+        );
+
+        Ok(())
+    }
+
+    #[test]
+    fn concurrent_credential_writes_keep_all_records() -> Result<()> {
+        let directory = create_test_directory()?;
+        let manager = VaultManager::initialize(directory.path.clone())?;
+        manager.create_vault(create_request())?;
+
+        let mut workers = Vec::new();
+        for index in 0..8 {
+            let worker_manager = manager.clone();
+            workers.push(std::thread::spawn(move || {
+                worker_manager.create_credential(CreateCredentialRequestDto {
+                    payload: sample_credential(
+                        &format!("Concurrent record {index}"),
+                        &format!("concurrent-secret-{index}"),
+                    ),
+                })
+            }));
+        }
+
+        for worker in workers {
+            worker
+                .join()
+                .map_err(|_| anyhow::anyhow!("Поток теста завершился аварийно"))??;
+        }
+
+        let records = manager.list_credentials(SearchCredentialsRequestDto {
+            query: String::new(),
+        })?;
+        assert_eq!(records.len(), 8);
+
+        Ok(())
+    }
+
+    #[test]
+    fn corrupted_database_is_rejected_during_initialization() -> Result<()> {
+        let directory = create_test_directory()?;
+        let manager = VaultManager::initialize(directory.path.clone())?;
+        manager.create_vault(create_request())?;
+        drop(manager);
+
+        std::fs::write(
+            directory.path.join("vaultix.sqlite3"),
+            b"not a sqlite database",
+        )?;
+
+        assert!(VaultManager::initialize(directory.path.clone()).is_err());
+        Ok(())
     }
 
     #[test]

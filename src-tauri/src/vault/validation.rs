@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use anyhow::{Result, ensure};
 use rusqlite::Connection;
 
-// Проверяем версию, обязательные таблицы и физическую целостность БД перед использованием.
+// Проверяем версию, обязательные таблицы, столбцы и физическую целостность БД.
 pub(super) fn validate_schema(connection: &Connection, expected_schema_version: i64) -> Result<()> {
     let schema_version: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
 
@@ -26,6 +26,29 @@ pub(super) fn validate_schema(connection: &Connection, expected_schema_version: 
         ensure!(
             tables.contains(required_table),
             "В SQLite отсутствует обязательная таблица: {required_table}"
+        );
+    }
+
+    let mut entry_columns_statement = connection.prepare("PRAGMA table_info(entries)")?;
+    let entry_column_rows = entry_columns_statement.query_map([], |row| row.get::<_, String>(1))?;
+    let mut entry_columns = HashSet::new();
+
+    for column in entry_column_rows {
+        entry_columns.insert(column?);
+    }
+
+    for required_column in [
+        "id",
+        "record_type",
+        "wrapped_dek",
+        "encrypted_payload",
+        "payload_version",
+        "created_at",
+        "updated_at",
+    ] {
+        ensure!(
+            entry_columns.contains(required_column),
+            "В таблице entries отсутствует обязательный столбец: {required_column}"
         );
     }
 

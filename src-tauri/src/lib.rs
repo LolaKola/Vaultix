@@ -14,11 +14,8 @@ pub fn run() -> tauri::Result<()> {
         // При повреждённой или несовместимой схеме приложение не продолжает работу.
         .setup(|app| {
             let app_data_dir = app.path().app_data_dir()?;
-
             let vault_manager = vault::manager::VaultManager::initialize(app_data_dir)?;
-
             app.manage(vault_manager);
-
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -27,6 +24,11 @@ pub fn run() -> tauri::Result<()> {
             commands::auth::unlock_vault,
             commands::auth::lock_vault,
             commands::vault::get_vault_status,
+            commands::passwords::create_credential,
+            commands::passwords::list_credentials,
+            commands::passwords::get_credential,
+            commands::passwords::update_credential,
+            commands::passwords::delete_credential,
             commands::generator::generate_password
         ])
         .run(tauri::generate_context!())

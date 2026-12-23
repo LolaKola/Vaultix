@@ -18,3 +18,15 @@ pub(super) struct VaultMetadata {
     pub(super) created_at: i64,
     pub(super) updated_at: i64,
 }
+
+/// Зашифрованная строка БД. Открытые поля записи сюда не попадают.
+#[derive(Debug, Clone)]
+pub(super) struct EncryptedCredential {
+    pub(super) id: String,
+    pub(super) record_type: String,
+    pub(super) wrapped_dek: Vec<u8>,
+    pub(super) encrypted_payload: Vec<u8>,
+    pub(super) payload_version: i64,
+    pub(super) created_at: i64,
+    pub(super) updated_at: i64,
+}

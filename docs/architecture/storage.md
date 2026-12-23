@@ -1,38 +1,38 @@
 # Vaultix Storage Architecture
 
-## Current implementation
+## Encrypted storage v2
 
-- SQLite is initialized by the Rust backend during Tauri startup.
-- The database is stored as `vaultix.sqlite3` in Tauri's application data directory.
-- SQLite is bundled with the Rust application; no system SQLite installation is required.
-- Schema changes are versioned through SQLite `PRAGMA user_version`.
-- Each migration and its version update run in one SQLite transaction.
-- The repository validates required tables, schema version and `PRAGMA quick_check(1)`.
-- Synchronous SQLite work invoked by IPC runs on Tauri's blocking executor.
+- SQLite schema version 2 is applied transactionally through PRAGMA user_version.
+- vault_metadata stores the Argon2id salt and fixed KDF parameters, the wrapped Vault Master Key and an authenticated key-check marker.
+- entries stores a random 128-bit record ID, record type, wrapped per-record DEK, authenticated ciphertext, payload version and timestamps.
+- The JSON payload contains title, username, password, website, notes, category and favorite state. These fields are never stored in plaintext columns.
+- record_type remains visible because it is part of the authenticated record context. Record IDs and timestamps are also visible metadata.
 
-## Data model and privacy boundary
+## Envelope encryption
 
-The initial schema contains:
+1. Argon2id derives a KEK from the master password and vault salt.
+2. The KEK decrypts the wrapped Vault Master Key. The master password itself is never persisted.
+3. Every credential receives a fresh random 256-bit DEK.
+4. XChaCha20-Poly1305 encrypts the serialized record with the DEK.
+5. XChaCha20-Poly1305 wraps the DEK with the Vault Master Key.
+6. Both encrypted layers use AAD bound to record ID, record type and payload format version.
+7. Updating a record verifies its current ciphertext and encrypts the replacement with a new DEK.
 
-- `vault_metadata`: KDF salt and parameters, wrapped master-key bytes, authenticated key-check bytes and timestamps.
-- `categories`: category identifier, encrypted payload, payload version and ordering metadata.
-- `entries`: entry identifier, encrypted payload, payload version and timestamps.
+The DEK and plaintext serialization buffers use zeroizing memory wrappers. Plaintext is returned to the frontend only through IPC while the vault session is unlocked. Locking the vault clears the master key session and the frontend record store.
 
-Names, usernames, website addresses, passwords, notes, category labels and favorite state must be encoded inside the encrypted payload. They must not be added as plaintext SQLite columns.
+## Repository and IPC boundary
 
-The database schema does not implement encryption. The current application only creates and validates the schema; it does not insert vault metadata, categories or entries. The cryptographic engine must be completed before any user payload is accepted by the repository.
+- Create, list/search, get, update and delete operations are implemented in the Rust VaultManager.
+- SQLite operations use immediate transactions for mutations and a bounded busy timeout.
+- Tauri commands move synchronous SQLite/KDF work to spawn_blocking.
+- Search decrypts records in the backend and filters fields in memory. No plaintext search index is persisted.
+- The frontend store starts empty, is populated from typed IPC after unlock and is cleared on lock.
+- Errors do not include credential contents or keys.
 
-## Runtime status
+## Migration and recovery notes
 
-- `storageReady = true`: SQLite opened successfully, the expected schema is present and the integrity check passed.
-- `exists = false`: no vault metadata row has been created.
-- `unlocked = false`: vault unlocking is not implemented.
-
-SQLite readiness must never be interpreted as encryption readiness or production security.
-
-## Operational notes
-
-- The database file and SQLite WAL sidecar files are local application data, not encrypted storage by themselves.
-- Random record identifiers and timestamps remain visible to the filesystem/database layer.
-- Future backup and restore code must use a consistent SQLite snapshot and must not copy only the main database while an active WAL exists.
-- The master password, derived keys and plaintext entry payloads must never be written to logs or persisted by this storage layer.
+- Schema v1 is upgraded to v2 by adding record type and wrapped-DEK columns.
+- Legacy rows that do not have a wrapped DEK are not silently treated as v2 records. They are rejected by the payload-version/DEK checks.
+- PRAGMA quick_check(1) and required-column validation run during repository initialization and reads.
+- WAL and the main SQLite file are local application data. Cloud synchronization must use encrypted, consistent snapshots rather than live database/WAL copying.
+- SQLite secure-delete does not guarantee forensic erasure from every filesystem, SSD or previous WAL page. Encryption at rest protects the data content; backups and snapshots require their own encrypted lifecycle.

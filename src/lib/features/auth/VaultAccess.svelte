@@ -13,10 +13,8 @@
     type AccessScreen = "welcome" | "create" | "unlock";
 
     let {
-        onPreview,
         onAuthenticated
     }: {
-        onPreview: () => void;
         onAuthenticated: (status: VaultRuntimeStatusDto) => void | Promise<void>;
     } = $props();
 
@@ -216,16 +214,7 @@
             </div>
             </div>
 
-            <button
-            type="button"
-            class="access-preview"
-            onclick={onPreview}
-            >
-            Посмотреть демонстрационный Dashboard
-            <svg viewBox="0 0 24 24">
-                <path d="M5 12h14m-6-6 6 6-6 6"/>
-            </svg>
-            </button>
+
         </div>
 
         <div class="access-visual">

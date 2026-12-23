@@ -6,6 +6,8 @@
     | "username"
     | "email"
     | "url"
+    | "new-password"
+    | "current-password"
     | "organization"
     | "street-address";
 
@@ -13,7 +15,7 @@
     id?: string;
     label: string;
     value?: string;
-    type?: "text" | "email" | "url" | "search";
+    type?: "text" | "email" | "url" | "search" | "password";
     placeholder?: string;
     name?: string;
     autocomplete?: InputAutocomplete;

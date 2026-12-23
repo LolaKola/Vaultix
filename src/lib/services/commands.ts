@@ -3,8 +3,11 @@ import { invoke } from "@tauri-apps/api/core";
 import type {
   AppInfoDto,
   CreateVaultRequestDto,
+  CredentialPayloadDto,
+  CredentialRecordDto,
   GeneratedPasswordDto,
   GeneratePasswordRequestDto,
+  SearchCredentialsRequestDto,
   UnlockVaultRequestDto,
   VaultRuntimeStatusDto
 } from "$lib/types/ipc";
@@ -17,6 +20,11 @@ type CommandResultMap = {
   unlock_vault: VaultRuntimeStatusDto;
   lock_vault: VaultRuntimeStatusDto;
   generate_password: GeneratedPasswordDto;
+  create_credential: CredentialRecordDto;
+  list_credentials: CredentialRecordDto[];
+  get_credential: CredentialRecordDto;
+  update_credential: CredentialRecordDto;
+  delete_credential: void;
 };
 
 export class IpcError extends Error {
@@ -110,4 +118,35 @@ export function generatePassword(
   return invokeCommand("generate_password", {
     request
   });
+}
+
+/// Создаём запись. Все поля передаются только по локальному IPC.
+export function createCredential(
+  payload: CredentialPayloadDto
+): Promise<CredentialRecordDto> {
+  return invokeCommand("create_credential", { request: { payload } });
+}
+
+/// Получаем записи или выполняем поиск по расшифрованным полям на Backend.
+export function listCredentials(query = ""): Promise<CredentialRecordDto[]> {
+  const request: SearchCredentialsRequestDto = { query };
+  return invokeCommand("list_credentials", { request });
+}
+
+/// Получаем одну запись по случайному ID.
+export function getCredential(id: string): Promise<CredentialRecordDto> {
+  return invokeCommand("get_credential", { request: { id } });
+}
+
+/// Обновляем запись. Backend создаёт для новой версии свежий DEK.
+export function updateCredential(
+  id: string,
+  payload: CredentialPayloadDto
+): Promise<CredentialRecordDto> {
+  return invokeCommand("update_credential", { request: { id, payload } });
+}
+
+/// Удаляем запись из локальной БД.
+export function deleteCredential(id: string): Promise<void> {
+  return invokeCommand("delete_credential", { request: { id } });
 }

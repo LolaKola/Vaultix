@@ -1,5 +1,4 @@
-// Контракты Rust IPC.
-// Все поля совпадают с DTO и serde(rename_all = "camelCase").
+// Контракты Rust IPC. Имена полей совпадают с serde(rename_all = "camelCase").
 
 export type AppInfoDto = {
   name: string;
@@ -22,6 +21,38 @@ export type UnlockVaultRequestDto = {
   masterPassword: string;
 };
 
+export type CredentialRecordType =
+  | "login"
+  | "secure_note"
+  | "wifi"
+  | "ssh_api_key"
+  | "bank_card"
+  | "identity"
+  | "license"
+  | "server"
+  | "passkey";
+
+export type CredentialPayloadDto = {
+  recordType: CredentialRecordType;
+  title: string;
+  username: string;
+  password: string;
+  website: string;
+  notes: string;
+  category: string;
+  favorite: boolean;
+};
+
+export type CredentialRecordDto = CredentialPayloadDto & {
+  id: string;
+  createdAt: number;
+  updatedAt: number;
+};
+
+export type SearchCredentialsRequestDto = {
+  query: string;
+};
+
 export type GeneratePasswordRequestDto = {
   length: number;
   uppercase: boolean;
@@ -35,7 +66,6 @@ export type GeneratedPasswordDto = {
   length: number;
 };
 
-// Строки ошибок IPC не содержат секретов или содержимого записей.
 export type IpcErrorDto = {
   command: string;
   message: string;

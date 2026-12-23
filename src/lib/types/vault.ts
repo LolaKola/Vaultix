@@ -8,6 +8,7 @@ export type VaultEntryViewModel = CredentialPayloadDto & {
   updatedAt: number;
   initials: string;
   color: string;
+  displayIconUrl?: string;
   updated: string;
 };
 

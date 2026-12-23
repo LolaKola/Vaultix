@@ -28,6 +28,9 @@
   import {
     getAppInfo,
     getVaultStatus,
+    listCategories,
+    createCategory,
+    generatePassword,
     lockVault,
     getSecuritySettings,
     saveSecuritySettings,
@@ -42,6 +45,7 @@
     removeVaultEntry
   } from "$lib/services/vault.service";
   import type {
+    CategoryDto,
     CredentialPayloadDto,
     CredentialRecordType,
     SecuritySettingsDto,
@@ -50,7 +54,8 @@
   import type { VaultEntryViewModel } from "$lib/types/vault";
   import { settingsState } from "$lib/stores/settings.svelte";
 
-  // Поля формы живут только в памяти компонента и очищаются после сохранения.
+  // Черновик формы остаётся в памяти окна при закрытии диалога.
+  // После сохранения или блокировки Vault пароль и остальные поля очищаются.
   let newTitle = $state("");
   let newUsername = $state("");
   let newPassword = $state("");
@@ -58,8 +63,15 @@
   let newNotes = $state("");
   let newCategory = $state("Личные");
   let newRecordType = $state<string>("login");
+  let newIcon = $state("🌐");
+  let newIconUrl = $state("");
   let editingEntryId = $state<string | null>(null);
   let isSavingEntry = $state(false);
+  let isGeneratingEntryPassword = $state(false);
+  let isSavingCategory = $state(false);
+  let newCategoryName = $state("");
+  let showCreateCategoryModal = $state(false);
+  let customCategories = $state<CategoryDto[]>([]);
   let isSavingSecuritySettings = $state(false);
   let autoLockMinutesOption = $state("5");
   let clipboardClearSecondsOption = $state("30");
@@ -68,12 +80,31 @@
   let resetIdleTimer: () => void = () => {};
   let isQuickAccessWindow = $state(false);
 
-  const categoryOptions = [
-    { value: "Работа", label: "Работа" },
-    { value: "Личные", label: "Личные" },
-    { value: "Игры", label: "Игры" },
-    { value: "Социальные", label: "Социальные" }
+  const builtInCategories = ["Работа", "Личные", "Игры", "Социальные"];
+  const iconOptions = [
+    "🌐", "🔐", "🔑", "💼", "🎮", "💳", "📧", "☁️",
+    "🏦", "🛒", "📱", "🖥️", "📡", "🗝️", "📁", "📝",
+    "🛡️", "⭐", "🏠", "🚀", "🔧", "🎵", "📷", "🧩"
   ];
+
+  let categories = $derived.by(() => {
+    const known = new Set([
+      ...builtInCategories,
+      ...customCategories.map((category) => category.name)
+    ]);
+    const previouslySaved = Array.from(
+      new Set(vaultState.entries.map((entry) => entry.category).filter(Boolean))
+    ).filter((name) => !known.has(name));
+
+    return [
+      ...builtInCategories.map((name) => ({ id: name, label: name })),
+      ...customCategories.map((category) => ({ id: category.name, label: category.name })),
+      ...previouslySaved.map((name) => ({ id: name, label: name }))
+    ];
+  });
+  let categoryOptions = $derived(
+    categories.map((category) => ({ value: category.id, label: category.label }))
+  );
 
   const recordTypeOptions = [
     { value: "login", label: "Учётная запись" },
@@ -99,6 +130,10 @@
   async function refreshEntries(): Promise<void> {
     const entries = await loadVaultEntries();
     setVaultEntries(entries);
+  }
+
+  async function refreshCategories(): Promise<void> {
+    customCategories = await listCategories();
   }
 
   // При запуске загружаем состояние Vault и настройки реальной безопасности.
@@ -263,10 +298,11 @@
         applySecuritySettingsToUi(securitySettings);
 
         if (vaultStatus.unlocked) {
-          await refreshEntries();
+          await Promise.all([refreshEntries(), refreshCategories()]);
           scheduleIdleLock();
         } else {
           setVaultEntries([]);
+          customCategories = [];
         }
       })
       .catch((error: unknown) => {
@@ -309,9 +345,11 @@
     await clearSecretClipboardNow();
     appState.backend.vaultStatus = status;
     setVaultEntries([]);
+    customCategories = [];
     resetEntryForm();
     appState.showVaultAccess = true;
     appState.showCreateModal = false;
+    showCreateCategoryModal = false;
     if (idleTimer !== undefined) window.clearTimeout(idleTimer);
     idleTimer = undefined;
     selectSection("overview");
@@ -327,9 +365,9 @@
     await emit("vaultix://vault-unlocked", status);
 
     try {
-      await refreshEntries();
+      await Promise.all([refreshEntries(), refreshCategories()]);
     } catch (error: unknown) {
-      notify(error instanceof Error ? error.message : "Не удалось загрузить записи", "error");
+      notify(error instanceof Error ? error.message : "Не удалось загрузить записи и категории", "error");
     }
     selectSection("overview");
     resetIdleTimer();
@@ -381,24 +419,89 @@
     newNotes = "";
     newCategory = "Личные";
     newRecordType = "login";
+    newIcon = "🌐";
+    newIconUrl = "";
     editingEntryId = null;
   }
 
   function openCreateModal(): void {
-    resetEntryForm();
+    // Закрытие диалога не сбрасывает черновик, поэтому повторный вызов просто открывает его.
+    if (editingEntryId !== null) resetEntryForm();
     appState.showCreateModal = true;
   }
 
   function openEditModal(entry: VaultEntryViewModel): void {
-    newTitle = entry.title;
-    newUsername = entry.username;
-    newPassword = entry.password;
-    newWebsite = entry.website;
-    newNotes = entry.notes;
-    newCategory = entry.category || "Личные";
-    newRecordType = entry.recordType;
-    editingEntryId = entry.id;
+    // Повторное открытие той же редактируемой записи восстанавливает черновик изменений.
+    if (editingEntryId !== entry.id) {
+      newTitle = entry.title;
+      newUsername = entry.username;
+      newPassword = entry.password;
+      newWebsite = entry.website;
+      newNotes = entry.notes;
+      newCategory = entry.category || "Личные";
+      newRecordType = entry.recordType;
+      newIcon = entry.icon || "🌐";
+      newIconUrl = entry.iconUrl || "";
+      editingEntryId = entry.id;
+    }
     appState.showCreateModal = true;
+  }
+
+  function resolveCustomIconUrl(value: string): string | null {
+    try {
+      const parsed = new URL(value.trim());
+      if (
+        (parsed.protocol !== "https:" && parsed.protocol !== "http:") ||
+        parsed.username ||
+        parsed.password
+      ) return null;
+      return parsed.toString();
+    } catch {
+      return null;
+    }
+  }
+
+  async function generateEntryPassword(): Promise<void> {
+    if (isGeneratingEntryPassword) return;
+    isGeneratingEntryPassword = true;
+    try {
+      const result = await generatePassword({
+        length: 24,
+        uppercase: true,
+        lowercase: true,
+        numbers: true,
+        symbols: true
+      });
+      newPassword = result.password;
+      notify("Пароль сгенерирован криптографическим генератором Rust");
+    } catch (error: unknown) {
+      notify(error instanceof Error ? error.message : "Не удалось сгенерировать пароль", "error");
+    } finally {
+      isGeneratingEntryPassword = false;
+    }
+  }
+
+  async function saveNewCategory(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    const name = newCategoryName.trim();
+    if (!name) {
+      notify("Введите название категории", "warning");
+      return;
+    }
+    if (isSavingCategory) return;
+    isSavingCategory = true;
+    try {
+      const category = await createCategory(name);
+      customCategories = [...customCategories, category];
+      newCategory = category.name;
+      newCategoryName = "";
+      showCreateCategoryModal = false;
+      notify("Пользовательская категория сохранена в зашифрованном хранилище");
+    } catch (error: unknown) {
+      notify(error instanceof Error ? error.message : "Не удалось создать категорию", "error");
+    } finally {
+      isSavingCategory = false;
+    }
   }
 
   function payloadFromEntry(
@@ -413,6 +516,8 @@
       website: entry.website,
       notes: entry.notes,
       category: entry.category,
+      icon: entry.icon,
+      iconUrl: entry.iconUrl,
       favorite
     };
   }
@@ -437,6 +542,14 @@
     }
 
     if (isSavingEntry) return;
+
+    const manualIconUrl = newIconUrl.trim();
+    const resolvedIconUrl = manualIconUrl ? resolveCustomIconUrl(manualIconUrl) : null;
+    if (manualIconUrl && !resolvedIconUrl) {
+      notify("URL иконки должен быть корректным HTTP- или HTTPS-адресом", "warning");
+      return;
+    }
+
     isSavingEntry = true;
 
     const payload: CredentialPayloadDto = {
@@ -447,6 +560,8 @@
       website: newWebsite.trim(),
       notes: newNotes,
       category: newCategory,
+      icon: newIcon,
+      iconUrl: resolvedIconUrl ?? "",
       favorite: editingEntryId
         ? (vaultState.entries.find((entry) => entry.id === editingEntryId)?.favorite ?? false)
         : false
@@ -578,7 +693,9 @@
     activeSection={appState.activeSection}
     entries={vaultState.entries}
     {favoriteCount}
+    {categories}
     onNavigate={selectSection}
+    onAddCategory={() => showCreateCategoryModal = true}
   />
 
   <main class="main-area">
@@ -752,7 +869,7 @@
 </div>
 {/if}
 
-<Dialog bind:open={appState.showCreateModal} title={editingEntryId ? "Редактировать запись" : "Добавить запись"} onclose={resetEntryForm} class="modal-backdrop">
+<Dialog bind:open={appState.showCreateModal} title={editingEntryId ? "Редактировать запись" : "Добавить запись"} class="modal-backdrop">
   <section class="create-modal">
     <div class="modal-heading">
       <div>
@@ -760,7 +877,7 @@
         <h2 id="modal-title">{editingEntryId ? "Редактировать запись" : "Добавить запись"}</h2>
         <p>Данные будут зашифрованы до сохранения в SQLite.</p>
       </div>
-      <IconButton class="icon-button" title="Закрыть" ariaLabel="Закрыть окно" onclick={() => { appState.showCreateModal = false; resetEntryForm(); }}>
+      <IconButton class="icon-button" title="Закрыть" ariaLabel="Закрыть окно" onclick={() => { appState.showCreateModal = false; }}>
         <svg viewBox="0 0 24 24"><path d="m18 6-12 12M6 6l12 12"/></svg>
       </IconButton>
     </div>
@@ -769,11 +886,33 @@
       <Dropdown id="new-entry-type" bind:value={newRecordType} label="Тип записи" options={recordTypeOptions}/>
       <Input id="new-entry-title" name="title" autocomplete="off" bind:value={newTitle} label="Название" class="form-label" placeholder="Например, GitHub" required maxLength={160}/>
       <Input id="new-entry-username" name="username" autocomplete="username" bind:value={newUsername} label="Имя пользователя" class="form-label" placeholder="user@example.com" maxLength={512}/>
-      <Input id="new-entry-password" name="password" type="password" autocomplete="new-password" bind:value={newPassword} label="Пароль / секретный ключ" class="form-label" placeholder="Введите секрет" maxLength={4096}/>
+      <div class="entry-password-field">
+        <div class="entry-password-heading">
+          <label for="new-entry-password">Пароль / секретный ключ</label>
+          <button type="button" class="entry-generate-button" onclick={generateEntryPassword} disabled={isGeneratingEntryPassword}>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M5.6 9A7 7 0 0 1 18 6l2 6M4 12l2 6a7 7 0 0 0 12.4-3"/></svg>
+            {isGeneratingEntryPassword ? "Генерация..." : "Сгенерировать"}
+          </button>
+        </div>
+        <input id="new-entry-password" name="password" type="password" autocomplete="new-password" bind:value={newPassword} maxlength="4096" placeholder="Введите секрет или сгенерируйте пароль"/>
+      </div>
       <Input id="new-entry-website" name="website" autocomplete="url" type="text" bind:value={newWebsite} label="Веб-сайт / адрес" class="form-label" placeholder="https://example.com" maxLength={2048}/>
+      <div class="entry-icon-picker">
+        <span class="form-label">Иконка записи</span>
+        <div class="entry-icon-grid" role="group" aria-label="Выбор иконки">
+          {#each iconOptions as icon (icon)}
+            <button type="button" class:active={newIcon === icon} aria-label={`Выбрать иконку ${icon}`} aria-pressed={newIcon === icon} onclick={() => newIcon = icon}>{icon}</button>
+          {/each}
+        </div>
+      </div>
+      <Input id="new-entry-icon-url" name="iconUrl" autocomplete="url" type="url" bind:value={newIconUrl} label="URL собственной иконки (необязательно)" class="form-label" placeholder="https://example.com/icon.png" maxLength={2048}/>
+      <p class="entry-icon-hint">Без собственного URL Vaultix попробует загрузить /favicon.ico с указанного сайта. Если файл недоступен, останется выбранный символ. Удалённый сайт получит обычный запрос на загрузку иконки; referrer не передаётся.</p>
       <label class="form-label" for="new-entry-notes">Защищённая заметка</label>
       <textarea id="new-entry-notes" name="notes" bind:value={newNotes} maxlength="32768" rows="4" placeholder="Дополнительные данные, recovery codes, параметры доступа..."></textarea>
-      <Dropdown id="new-entry-category" bind:value={newCategory} label="Категория" options={categoryOptions}/>
+      <div class="entry-category-row">
+        <Dropdown id="new-entry-category" bind:value={newCategory} label="Категория" options={categoryOptions}/>
+        <button type="button" class="entry-category-add" title="Создать категорию" aria-label="Создать категорию" onclick={() => showCreateCategoryModal = true}>+</button>
+      </div>
 
       <div class="modal-warning">
         <svg viewBox="0 0 24 24"><path d="M12 3 20 6v5c0 5-3.4 8.5-8 10-4.6-1.5-8-5-8-10V6l8-3Z"/></svg>
@@ -781,11 +920,33 @@
       </div>
 
       <div class="modal-actions">
-        <Button type="button" variant="secondary" class="secondary-button" onclick={() => { appState.showCreateModal = false; resetEntryForm(); }}>Отмена</Button>
+        <Button type="button" variant="secondary" class="secondary-button" onclick={() => { appState.showCreateModal = false; }}>Отмена</Button>
         <Button type="submit" class="primary-button" disabled={isSavingEntry}>
           <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
           {isSavingEntry ? "Сохранение..." : editingEntryId ? "Сохранить изменения" : "Добавить запись"}
         </Button>
+      </div>
+    </form>
+  </section>
+</Dialog>
+
+<Dialog bind:open={showCreateCategoryModal} title="Новая категория" class="modal-backdrop">
+  <section class="create-modal category-modal">
+    <div class="modal-heading">
+      <div>
+        <span class="section-overline">ПОЛЬЗОВАТЕЛЬСКАЯ КАТЕГОРИЯ</span>
+        <h2>Создать категорию</h2>
+        <p>Название будет зашифровано перед сохранением в локальную базу.</p>
+      </div>
+      <IconButton class="icon-button" title="Закрыть" ariaLabel="Закрыть окно" onclick={() => showCreateCategoryModal = false}>
+        <svg viewBox="0 0 24 24"><path d="m18 6-12 12M6 6l12 12"/></svg>
+      </IconButton>
+    </div>
+    <form onsubmit={saveNewCategory}>
+      <Input id="new-category-name" name="categoryName" autocomplete="off" bind:value={newCategoryName} label="Название категории" class="form-label" placeholder="Например, Финансы" required maxLength={40}/>
+      <div class="modal-actions">
+        <Button type="button" variant="secondary" class="secondary-button" onclick={() => showCreateCategoryModal = false}>Отмена</Button>
+        <Button type="submit" class="primary-button" disabled={isSavingCategory}>{isSavingCategory ? "Сохранение..." : "Создать категорию"}</Button>
       </div>
     </form>
   </section>
@@ -841,4 +1002,66 @@
     box-shadow: 0 0 0 3px rgba(87,152,255,.09);
   }
   .create-modal textarea::placeholder { color: var(--vx-text-muted); }
+
+
+
+  .entry-password-field, .entry-icon-picker { display: flex; flex-direction: column; gap: 8px; }
+  .entry-password-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .entry-password-heading label, .entry-icon-picker > .form-label { color: var(--vx-text-secondary); font-size: 10px; font-weight: 600; }
+  .entry-password-field > input {
+    width: 100%; min-width: 0; height: 39px; padding: 0 11px;
+    border: 1px solid var(--vx-border-strong); border-radius: 8px; outline: none;
+    color: var(--vx-text); background: #121720; font: inherit; font-size: 11px;
+  }
+  .entry-password-field > input:focus { border-color: var(--vx-accent); box-shadow: 0 0 0 3px rgba(87,152,255,.09); }
+  .entry-generate-button {
+    display: inline-flex; align-items: center; gap: 5px; min-height: 27px; padding: 0 8px;
+    border: 1px solid rgba(87,152,255,.35); border-radius: 6px;
+    color: #9fc4ff; background: rgba(87,152,255,.08); cursor: pointer;
+    font: inherit; font-size: 9px; font-weight: 650;
+  }
+  .entry-generate-button:hover:not(:disabled) { border-color: var(--vx-accent); background: rgba(87,152,255,.15); }
+  .entry-generate-button:disabled { opacity: .55; cursor: wait; }
+  .entry-generate-button svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .entry-icon-grid { display: grid; grid-template-columns: repeat(8,minmax(30px,1fr)); gap: 6px; }
+  .entry-icon-grid button {
+    display: grid; min-width: 0; aspect-ratio: 1; place-items: center; padding: 0;
+    border: 1px solid var(--vx-border); border-radius: 7px; color: var(--vx-text);
+    background: #121720; cursor: pointer; font-size: 18px;
+  }
+  .entry-icon-grid button:hover, .entry-icon-grid button.active { border-color: var(--vx-accent); background: rgba(87,152,255,.14); box-shadow: 0 0 0 1px rgba(87,152,255,.18); }
+  .entry-icon-hint { margin: -2px 0 0; color: var(--vx-text-muted); font-size: 9px; line-height: 1.5; }
+  @media (max-width: 560px) {
+    .entry-icon-grid { grid-template-columns: repeat(6,minmax(30px,1fr)); }
+    .entry-password-heading { align-items: flex-start; flex-direction: column; }
+  }
+
+
+
+  .entry-category-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 36px;
+    align-items: end;
+    gap: 8px;
+  }
+
+  .entry-category-add {
+    display: grid;
+    width: 36px;
+    height: 39px;
+    place-items: center;
+    border: 1px solid var(--vx-border-strong);
+    border-radius: 8px;
+    color: var(--vx-text-secondary);
+    background: #121720;
+    cursor: pointer;
+    font: inherit;
+    font-size: 20px;
+  }
+
+  .entry-category-add:hover {
+    color: var(--vx-text);
+    border-color: var(--vx-accent);
+    background: rgba(87, 152, 255, .1);
+  }
 </style>

@@ -1,5 +1,6 @@
 pub mod app;
 pub mod auth;
+pub mod categories;
 pub mod clipboard;
 pub mod clipboard_clear;
 pub mod generator;

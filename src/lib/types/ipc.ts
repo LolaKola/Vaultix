@@ -51,6 +51,8 @@ export type CredentialPayloadDto = {
   website: string;
   notes: string;
   category: string;
+  icon?: string;
+  iconUrl?: string;
   favorite: boolean;
 };
 
@@ -62,6 +64,17 @@ export type CredentialRecordDto = CredentialPayloadDto & {
 
 export type SearchCredentialsRequestDto = {
   query: string;
+};
+
+export type CategoryDto = {
+  id: string;
+  name: string;
+  createdAt: number;
+  updatedAt: number;
+};
+
+export type CreateCategoryRequestDto = {
+  name: string;
 };
 
 export type GeneratePasswordRequestDto = {

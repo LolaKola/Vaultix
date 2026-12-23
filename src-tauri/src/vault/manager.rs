@@ -10,10 +10,10 @@ use zeroize::Zeroizing;
 
 use crate::{
     core::dto::{
-        CreateCredentialRequestDto, CreateVaultRequestDto, CredentialIdRequestDto,
-        CredentialPayloadDto, CredentialRecordDto, SaveSecuritySettingsRequestDto,
-        SearchCredentialsRequestDto, SecuritySettingsDto, UnlockVaultRequestDto,
-        UpdateCredentialRequestDto, VaultRuntimeStatusDto,
+        CategoryDto, CreateCategoryRequestDto, CreateCredentialRequestDto, CreateVaultRequestDto,
+        CredentialIdRequestDto, CredentialPayloadDto, CredentialRecordDto,
+        SaveSecuritySettingsRequestDto, SearchCredentialsRequestDto, SecuritySettingsDto,
+        UnlockVaultRequestDto, UpdateCredentialRequestDto, VaultRuntimeStatusDto,
     },
     security::{
         crypto,
@@ -23,11 +23,14 @@ use crate::{
 };
 
 use super::{
-    models::{EncryptedCredential, SecuritySettings, VaultMetadata, VaultStorageState},
+    models::{
+        EncryptedCategory, EncryptedCredential, SecuritySettings, VaultMetadata, VaultStorageState,
+    },
     repository::VaultRepository,
 };
 
 const VAULT_FORMAT_VERSION: i64 = 1;
+const CATEGORY_PAYLOAD_VERSION: i64 = 1;
 
 /// Данные, которые используются для проверки мастер-пароля.
 /// Они не содержат пользовательских данных.
@@ -415,6 +418,62 @@ impl VaultManager {
         Ok(())
     }
 
+    /// Загружаем пользовательские категории из SQLite и расшифровываем их только в открытой сессии.
+    pub fn list_categories(&self) -> Result<Vec<CategoryDto>> {
+        let _operation = self.lock_operation()?;
+        let master_key = self.active_master_key()?;
+        self.repository
+            .list_categories()?
+            .into_iter()
+            .map(|category| decrypt_category(&master_key, category))
+            .collect()
+    }
+
+    /// Создаём уникальную категорию и сохраняем её имя под Master Key.
+    pub fn create_category(&self, request: CreateCategoryRequestDto) -> Result<CategoryDto> {
+        // Эксклюзивный gate сериализует создание категорий и не допускает дубли при гонке IPC.
+        let _transition = self.lock_session_transition()?;
+        let name = request.name.trim().to_owned();
+        validate_category_name(&name)?;
+        let master_key = self.active_master_key()?;
+
+        for existing in self.repository.list_categories()? {
+            let existing = decrypt_category(&master_key, existing)?;
+            ensure!(
+                existing.name.to_lowercase() != name.to_lowercase(),
+                "Категория с таким названием уже существует"
+            );
+        }
+
+        for built_in in ["Работа", "Личные", "Игры", "Социальные"] {
+            ensure!(
+                built_in.to_lowercase() != name.to_lowercase(),
+                "Категория с таким названием уже существует"
+            );
+        }
+
+        let id = generate_record_id()?;
+        let timestamp = current_unix_timestamp()?;
+        let aad = category_aad(&id);
+        let encrypted_payload = crypto::encrypt(&master_key, name.as_bytes(), &aad)?;
+        let category = EncryptedCategory {
+            id: id.clone(),
+            encrypted_payload,
+            payload_version: CATEGORY_PAYLOAD_VERSION,
+            created_at: timestamp,
+            updated_at: timestamp,
+        };
+
+        self.repository.insert_category(&category)?;
+
+        Ok(CategoryDto {
+            id,
+            name,
+            created_at: timestamp,
+            updated_at: timestamp,
+        })
+    }
+
     /// Создаём запись с независимым DEK. В SQLite попадают только конверты и технические поля.
     pub fn create_credential(
         &self,
@@ -605,8 +664,61 @@ fn validate_credential_payload(payload: &CredentialPayloadDto) -> Result<()> {
     ensure!(payload.website.len() <= 2048, "Адрес сайта слишком длинный");
     ensure!(payload.notes.len() <= 32 * 1024, "Заметка слишком длинная");
     ensure!(payload.category.len() <= 80, "Категория слишком длинная");
+    ensure!(
+        payload.icon.chars().count() <= 16,
+        "Слишком длинный значок записи"
+    );
+    ensure!(payload.icon_url.len() <= 2048, "URL иконки слишком длинный");
+    ensure!(
+        payload.icon_url.is_empty()
+            || payload.icon_url.starts_with("https://")
+            || payload.icon_url.starts_with("http://"),
+        "URL иконки должен использовать HTTP или HTTPS"
+    );
 
     Ok(())
+}
+
+/// Проверяем имя категории до шифрования и записи в SQLite.
+fn validate_category_name(name: &str) -> Result<()> {
+    ensure!(!name.is_empty(), "Введите название категории");
+    ensure!(
+        name.chars().count() <= 40,
+        "Название категории не должно превышать 40 символов"
+    );
+    ensure!(
+        !name.chars().any(char::is_control),
+        "Название категории содержит недопустимые символы"
+    );
+    Ok(())
+}
+
+/// Контекст аутентификации привязывает ciphertext категории к её случайному ID.
+fn category_aad(id: &str) -> Vec<u8> {
+    format!("vaultix:category:{id}:v1").into_bytes()
+}
+
+/// Проверяем версию и расшифровываем только имя категории.
+fn decrypt_category(
+    master_key: &[u8; DERIVED_KEY_LENGTH],
+    category: EncryptedCategory,
+) -> Result<CategoryDto> {
+    ensure!(
+        category.payload_version == CATEGORY_PAYLOAD_VERSION,
+        "Версия категории не поддерживается"
+    );
+    let aad = category_aad(&category.id);
+    let plaintext = crypto::decrypt(master_key, &category.encrypted_payload, &aad)?;
+    let name = String::from_utf8(plaintext.to_vec())
+        .context("Зашифрованное имя категории имеет неверную кодировку")?;
+    validate_category_name(&name)?;
+
+    Ok(CategoryDto {
+        id: category.id,
+        name,
+        created_at: category.created_at,
+        updated_at: category.updated_at,
+    })
 }
 
 /// ID создаётся из 128 случайных бит и передаётся в SQLite как hex-строка.
@@ -740,9 +852,9 @@ mod tests {
 
     use crate::{
         core::dto::{
-            CreateCredentialRequestDto, CreateVaultRequestDto, CredentialIdRequestDto,
-            CredentialPayloadDto, SaveSecuritySettingsRequestDto, SearchCredentialsRequestDto,
-            UnlockVaultRequestDto, UpdateCredentialRequestDto,
+            CreateCategoryRequestDto, CreateCredentialRequestDto, CreateVaultRequestDto,
+            CredentialIdRequestDto, CredentialPayloadDto, SaveSecuritySettingsRequestDto,
+            SearchCredentialsRequestDto, UnlockVaultRequestDto, UpdateCredentialRequestDto,
         },
         security::secure_memory::SecretString,
     };
@@ -878,6 +990,54 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn custom_categories_are_encrypted_unique_and_require_an_unlocked_vault() -> Result<()> {
+        let directory = create_test_directory()?;
+        let manager = VaultManager::initialize(directory.path.clone())?;
+
+        assert!(manager.list_categories().is_err());
+
+        manager.create_vault(create_request())?;
+
+        let category = manager.create_category(CreateCategoryRequestDto {
+            name: "Finance".to_owned(),
+        })?;
+        assert_eq!(category.name, "Finance");
+        assert_eq!(category.id.len(), 32);
+
+        let stored = manager
+            .repository
+            .list_categories()?
+            .into_iter()
+            .find(|stored| stored.id == category.id)
+            .expect("Encrypted category must exist");
+        assert_ne!(stored.encrypted_payload.as_slice(), &b"Finance"[..]);
+
+        let categories = manager.list_categories()?;
+        assert_eq!(categories.len(), 1);
+        assert_eq!(categories[0].name, "Finance");
+
+        assert!(
+            manager
+                .create_category(CreateCategoryRequestDto {
+                    name: "finance".to_owned(),
+                })
+                .is_err()
+        );
+        assert!(
+            manager
+                .create_category(CreateCategoryRequestDto {
+                    name: "Личные".to_owned(),
+                })
+                .is_err()
+        );
+
+        manager.lock_vault()?;
+        assert!(manager.list_categories().is_err());
+
+        Ok(())
+    }
+
     fn sample_credential(title: &str, password: &str) -> CredentialPayloadDto {
         CredentialPayloadDto {
             record_type: "login".to_owned(),
@@ -887,6 +1047,8 @@ mod tests {
             website: "https://example.test".to_owned(),
             notes: "private recovery note".to_owned(),
             category: "Личные".to_owned(),
+            icon: "🌐".to_owned(),
+            icon_url: String::new(),
             favorite: false,
         }
     }

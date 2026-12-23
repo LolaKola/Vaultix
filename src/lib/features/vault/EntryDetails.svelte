@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { VaultEntryViewModel } from "$lib/types/vault";
   import ContextMenu from "$lib/components/ui/ContextMenu.svelte";
+  import CredentialIcon from "$lib/components/vault/CredentialIcon.svelte";
 
   type Props = {
     entry: VaultEntryViewModel | undefined;
@@ -42,7 +43,7 @@
     </div>
 
     <div class="detail-identity">
-      <div class="detail-logo" style:--entry-color={entry.color}>{entry.initials}</div>
+      <CredentialIcon class="detail-logo" icon={entry.icon ?? ""} iconUrl={entry.displayIconUrl || entry.iconUrl || ""} initials={entry.initials} color={entry.color}/>
       <h3>{entry.title}</h3>
       <span>{entry.category || "Без категории"}</span>
       <button

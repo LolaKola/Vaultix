@@ -46,6 +46,10 @@ pub struct CredentialPayloadDto {
     pub website: String,
     pub notes: String,
     pub category: String,
+    #[serde(default)]
+    pub icon: String,
+    #[serde(default)]
+    pub icon_url: String,
     pub favorite: bool,
 }
 
@@ -58,6 +62,8 @@ impl Drop for CredentialPayloadDto {
         self.website.zeroize();
         self.notes.zeroize();
         self.category.zeroize();
+        self.icon.zeroize();
+        self.icon_url.zeroize();
     }
 }
 
@@ -95,6 +101,23 @@ pub struct CredentialIdRequestDto {
 #[serde(rename_all = "camelCase")]
 pub struct SearchCredentialsRequestDto {
     pub query: String,
+}
+
+/// Публичное представление пользовательской категории после расшифрования.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CategoryDto {
+    pub id: String,
+    pub name: String,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+/// Запрос добавления категории. Значение шифруется Rust до записи в SQLite.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateCategoryRequestDto {
+    pub name: String,
 }
 
 /// Настройки безопасности не содержат пользовательских секретов.
@@ -201,6 +224,26 @@ mod tests {
         assert!(request.lowercase);
         assert!(request.numbers);
         assert!(!request.symbols);
+    }
+
+    #[test]
+    fn legacy_credential_payload_deserializes_without_icon_fields() {
+        let value = serde_json::json!({
+            "recordType": "login",
+            "title": "Legacy entry",
+            "username": "user@example.test",
+            "password": "legacy-secret",
+            "website": "https://example.test",
+            "notes": "",
+            "category": "Личные",
+            "favorite": false
+        });
+
+        let payload: super::CredentialPayloadDto =
+            serde_json::from_value(value).expect("Legacy credential must remain readable");
+
+        assert_eq!(payload.icon, "");
+        assert_eq!(payload.icon_url, "");
     }
 
     #[test]

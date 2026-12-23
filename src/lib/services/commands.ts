@@ -2,7 +2,9 @@ import { invoke } from "@tauri-apps/api/core";
 
 import type {
   AppInfoDto,
+  CategoryDto,
   ClipboardCopyResultDto,
+  CreateCategoryRequestDto,
   CreateVaultRequestDto,
   CredentialPayloadDto,
   CredentialRecordDto,
@@ -27,6 +29,8 @@ type CommandResultMap = {
   get_credential: CredentialRecordDto;
   update_credential: CredentialRecordDto;
   delete_credential: void;
+  list_categories: CategoryDto[];
+  create_category: CategoryDto;
   get_security_settings: SecuritySettingsDto;
   save_security_settings: SecuritySettingsDto;
   record_user_activity: VaultRuntimeStatusDto;
@@ -161,6 +165,17 @@ export function deleteCredential(id: string): Promise<void> {
   return invokeCommand("delete_credential", { request: { id } });
 }
 
+
+/// Загружаем имена пользовательских категорий после разблокировки Vault.
+export function listCategories(): Promise<CategoryDto[]> {
+  return invokeCommand("list_categories");
+}
+
+/// Создаём категорию; Rust шифрует её имя перед сохранением в SQLite.
+export function createCategory(name: string): Promise<CategoryDto> {
+  const request: CreateCategoryRequestDto = { name };
+  return invokeCommand("create_category", { request });
+}
 
 /// Загружаем настройки автоблокировки и срока очистки clipboard.
 export function getSecuritySettings(): Promise<SecuritySettingsDto> {

@@ -4,7 +4,9 @@ use anyhow::{Context, Result, bail, ensure};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
 
 use super::{
-    models::{EncryptedCredential, SecuritySettings, VaultMetadata, VaultStorageState},
+    models::{
+        EncryptedCategory, EncryptedCredential, SecuritySettings, VaultMetadata, VaultStorageState,
+    },
     validation::validate_schema,
 };
 
@@ -337,6 +339,61 @@ impl VaultRepository {
         Ok(())
     }
 
+    /// Сохраняем имя категории только как authenticated ciphertext.
+    pub(super) fn insert_category(&self, category: &EncryptedCategory) -> Result<()> {
+        ensure!(
+            category.payload_version == 1,
+            "Неподдерживаемая версия категории"
+        );
+        ensure!(
+            !category.encrypted_payload.is_empty(),
+            "Пустой ciphertext категории"
+        );
+
+        let mut connection = self.open_existing_connection()?;
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        transaction.execute(
+            "
+            INSERT INTO categories (
+                id, encrypted_payload, payload_version, sort_order, created_at, updated_at
+            )
+            VALUES (
+                ?1, ?2, ?3,
+                (SELECT COALESCE(MAX(sort_order) + 1, 0) FROM categories),
+                ?4, ?5
+            )
+            ",
+            params![
+                category.id,
+                category.encrypted_payload,
+                category.payload_version,
+                category.created_at,
+                category.updated_at,
+            ],
+        )?;
+        transaction.commit()?;
+        Ok(())
+    }
+
+    /// Возвращаем категории в порядке их создания, не расшифровывая данные в репозитории.
+    pub(super) fn list_categories(&self) -> Result<Vec<EncryptedCategory>> {
+        let connection = self.open_existing_connection()?;
+        validate_schema(&connection, CURRENT_SCHEMA_VERSION)?;
+        let mut statement = connection.prepare(
+            "
+            SELECT id, encrypted_payload, payload_version, created_at, updated_at
+            FROM categories
+            ORDER BY sort_order ASC, created_at ASC, id ASC
+            ",
+        )?;
+        let rows = statement.query_map([], map_encrypted_category)?;
+        let mut categories = Vec::new();
+        for row in rows {
+            categories.push(row?);
+        }
+        Ok(categories)
+    }
+
     /// Удаляем запись транзакционно и проверяем количество удалённых строк.
     pub(super) fn delete_entry(&self, id: &str) -> Result<()> {
         let mut connection = self.open_existing_connection()?;
@@ -373,6 +430,17 @@ fn map_encrypted_credential(row: &rusqlite::Row<'_>) -> rusqlite::Result<Encrypt
         payload_version: row.get(4)?,
         created_at: row.get(5)?,
         updated_at: row.get(6)?,
+    })
+}
+
+/// Десериализуем только ciphertext и технические поля пользовательской категории.
+fn map_encrypted_category(row: &rusqlite::Row<'_>) -> rusqlite::Result<EncryptedCategory> {
+    Ok(EncryptedCategory {
+        id: row.get(0)?,
+        encrypted_payload: row.get(1)?,
+        payload_version: row.get(2)?,
+        created_at: row.get(3)?,
+        updated_at: row.get(4)?,
     })
 }
 

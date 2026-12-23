@@ -104,6 +104,8 @@ pub fn run() -> tauri::Result<()> {
             commands::passwords::get_credential,
             commands::passwords::update_credential,
             commands::passwords::delete_credential,
+            commands::categories::list_categories,
+            commands::categories::create_category,
             commands::generator::generate_password
         ])
         .build(tauri::generate_context!())?;

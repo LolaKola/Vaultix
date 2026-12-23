@@ -6,17 +6,12 @@
     activeSection: AppSection;
     entries: VaultEntryViewModel[];
     favoriteCount: number;
+    categories: Array<{ id: string; label: string }>;
     onNavigate: (section: AppSection, search?: string) => void;
+    onAddCategory: () => void;
   };
 
-  let { activeSection, entries, favoriteCount, onNavigate }: Props = $props();
-
-  const categories = [
-    { id: "Работа", label: "Работа" },
-    { id: "Личные", label: "Личные" },
-    { id: "Игры", label: "Игры" },
-    { id: "Социальные", label: "Социальные" }
-  ];
+  let { activeSection, entries, favoriteCount, categories, onNavigate, onAddCategory }: Props = $props();
 
   let categoryCounts = $derived(
     entries.reduce<Record<string, number>>((counts, entry) => {
@@ -90,7 +85,16 @@
     </nav>
 
     <div class="sidebar-divider"></div>
-    <div class="sidebar-label">КАТЕГОРИИ</div>
+    <div class="sidebar-category-heading">
+      <div class="sidebar-label">КАТЕГОРИИ</div>
+      <button
+        type="button"
+        class="category-add-button"
+        title="Создать категорию"
+        aria-label="Создать категорию"
+        onclick={onAddCategory}
+      >+</button>
+    </div>
 
     <div class="category-list">
       {#each categories as category (category.id)}
@@ -125,3 +129,37 @@
     </button>
   </div>
 </aside>
+<style>
+  .sidebar-category-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin: 17px 0 7px;
+  }
+
+  .sidebar-category-heading .sidebar-label {
+    margin: 0;
+  }
+
+  .category-add-button {
+    display: grid;
+    width: 22px;
+    height: 22px;
+    place-items: center;
+    padding: 0;
+    border: 1px solid var(--vx-border-strong);
+    border-radius: 6px;
+    color: var(--vx-text-secondary);
+    background: transparent;
+    cursor: pointer;
+    font: inherit;
+    font-size: 17px;
+    line-height: 1;
+  }
+
+  .category-add-button:hover {
+    color: var(--vx-text);
+    border-color: var(--vx-accent);
+    background: rgba(87, 152, 255, .1);
+  }
+</style>

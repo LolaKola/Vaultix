@@ -192,6 +192,8 @@
       website: "",
       notes: "",
       category: "Быстрый доступ",
+      icon: "🔐",
+      iconUrl: "",
       favorite: false
     };
 
@@ -254,7 +256,7 @@
   </header>
 
   <div class="quick-status">
-    <span class:unlocked={vaultUnlocked} class="quick-status-dot"></span>
+    <span class={{ "quick-status-dot": true, unlocked: vaultUnlocked }}></span>
     <span>{isLoading ? "Проверка хранилища..." : vaultUnlocked ? "Хранилище разблокировано" : "Хранилище заблокировано"}</span>
     {#if vaultUnlocked}
       <button type="button" class="quick-lock-button" onclick={lockFromPopup}>Заблокировать</button>
@@ -298,7 +300,7 @@
   </section>
 
   {#if message}
-    <p class:error={messageIsError} class="quick-feedback" role="status">{message}</p>
+    <p class={{ "quick-feedback": true, error: messageIsError }} role="status">{message}</p>
   {/if}
 
   <div class="quick-hotkeys" aria-label="Глобальные сочетания клавиш">

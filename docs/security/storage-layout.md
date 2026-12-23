@@ -39,8 +39,9 @@ Get-ChildItem -Force $vaultixData
 | `entries.id` | Идентификатор записи |
 | `entries.record_type` | Тип записи, например login |
 | `entries.wrapped_dek` | DEK, зашифрованный ключом Master Key |
-| `entries.encrypted_payload` | Зашифрованный JSON с названием, логином, паролем, сайтом, заметками и категорией |
+| `entries.encrypted_payload` | Зашифрованный JSON с названием, логином, паролем, сайтом, заметками, категорией, выбранной иконкой и URL иконки |
 | `entries.payload_version` | Версия формата зашифрованной записи |
+| `categories.encrypted_payload` | Имя пользовательской категории, зашифрованное Master Key и привязанное к случайному ID через AAD |
 | `entries.created_at / updated_at` | Временные метки |
 | `security_settings` | Минуты авто-блокировки, блокировка при сворачивании, время очистки clipboard |
 

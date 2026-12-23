@@ -80,6 +80,29 @@ pub(super) fn validate_schema(connection: &Connection, expected_schema_version: 
         );
     }
 
+    let mut category_columns_statement = connection.prepare("PRAGMA table_info(categories)")?;
+    let category_column_rows =
+        category_columns_statement.query_map([], |row| row.get::<_, String>(1))?;
+    let mut category_columns = HashSet::new();
+
+    for column in category_column_rows {
+        category_columns.insert(column?);
+    }
+
+    for required_column in [
+        "id",
+        "encrypted_payload",
+        "payload_version",
+        "sort_order",
+        "created_at",
+        "updated_at",
+    ] {
+        ensure!(
+            category_columns.contains(required_column),
+            "В таблице categories отсутствует обязательный столбец: {required_column}"
+        );
+    }
+
     let integrity_result: String =
         connection.query_row("PRAGMA quick_check(1)", [], |row| row.get(0))?;
 

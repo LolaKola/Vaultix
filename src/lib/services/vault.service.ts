@@ -11,6 +11,24 @@ import {
   updateCredential
 } from "$lib/services/commands";
 
+function getWebsiteFaviconUrl(value: string): string {
+  const trimmed = value.trim();
+  if (!trimmed) return "";
+  const candidate = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+
+  try {
+    const parsed = new URL(candidate);
+    if (
+      (parsed.protocol !== "https:" && parsed.protocol !== "http:") ||
+      parsed.username ||
+      parsed.password
+    ) return "";
+    return new URL("/favicon.ico", parsed.origin).toString();
+  } catch {
+    return "";
+  }
+}
+
 function toViewModel(record: CredentialRecordDto): VaultEntryViewModel {
   const title = record.title.trim();
   const palette: Record<string, string> = {
@@ -29,6 +47,7 @@ function toViewModel(record: CredentialRecordDto): VaultEntryViewModel {
     ...record,
     initials: title.slice(0, 2).toUpperCase(),
     color: palette[record.recordType] ?? "#5798ff",
+    displayIconUrl: record.iconUrl || getWebsiteFaviconUrl(record.website),
     updated: new Date(record.updatedAt * 1000).toLocaleString()
   };
 }

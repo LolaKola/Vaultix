@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { VaultEntryViewModel } from "$lib/types/vault";
+  import CredentialIcon from "$lib/components/vault/CredentialIcon.svelte";
   import SearchInput from "$lib/components/ui/SearchInput.svelte";
   import IconButton from "$lib/components/ui/IconButton.svelte";
   import Tooltip from "$lib/components/ui/Tooltip.svelte";
@@ -74,7 +75,7 @@
       <div class={`entry-row ${selectedEntryId === entry.id ? "selected" : ""}`}>
         <button type="button" class="entry-select" aria-pressed={selectedEntryId === entry.id} onclick={() => selectEntry(entry.id)}>
           <span class="entry-name">
-            <span class="entry-logo" style:--entry-color={entry.color}>{entry.initials}</span>
+            <CredentialIcon class="entry-logo" icon={entry.icon ?? ""} iconUrl={entry.displayIconUrl || entry.iconUrl || ""} initials={entry.initials} color={entry.color}/>
             <span class="entry-text"><strong>{entry.title}</strong><small>{entry.username}</small></span>
           </span>
           <span class="entry-category">

@@ -1441,16 +1441,8 @@
   .entry-generate-button:hover:not(:disabled) { border-color: var(--vx-accent); background: rgba(87,152,255,.15); }
   .entry-generate-button:disabled { opacity: .55; cursor: wait; }
   .entry-generate-button svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-  .entry-icon-grid { display: grid; grid-template-columns: repeat(8,minmax(30px,1fr)); gap: 6px; }
-  .entry-icon-grid button {
-    display: grid; min-width: 0; aspect-ratio: 1; place-items: center; padding: 0;
-    border: 1px solid var(--vx-border); border-radius: 7px; color: var(--vx-text);
-    background: #121720; cursor: pointer; font-size: 18px;
-  }
-  .entry-icon-grid button:hover, .entry-icon-grid button.active { border-color: var(--vx-accent); background: rgba(87,152,255,.14); box-shadow: 0 0 0 1px rgba(87,152,255,.18); }
   .entry-icon-hint { margin: -2px 0 0; color: var(--vx-text-muted); font-size: 9px; line-height: 1.5; }
   @media (max-width: 560px) {
-    .entry-icon-grid { grid-template-columns: repeat(6,minmax(30px,1fr)); }
     .entry-password-heading { align-items: flex-start; flex-direction: column; }
   }
 

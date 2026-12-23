@@ -199,6 +199,7 @@
         bold: false,
         italic: false,
         underline: false,
+        glow: false,
         color: "#f4f7fb",
         background: "#1b2432"
       },

@@ -41,6 +41,7 @@ type CommandResultMap = {
   rename_category: CategoryDto;
   delete_category: void;
   list_tag_catalog: TagCatalogDto[];
+  import_legacy_tag_catalog: number;
   create_tag_catalog: TagCatalogDto;
   update_tag_catalog: TagCatalogDto;
   delete_tag_catalog: number;

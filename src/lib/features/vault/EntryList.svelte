@@ -42,6 +42,8 @@
       .sort((left, right) => left.label.localeCompare(right.label, "ru"));
   });
 
+  let activeTag = $derived(availableTags.find((tag) => tag.value === selectedTagName));
+
   let filteredEntries = $derived.by(() => {
     const query = searchQuery.trim().toLowerCase();
 
@@ -92,7 +94,6 @@
           {/each}
         </select>
         {#if selectedTagName !== "all"}
-          {@const activeTag = availableTags.find((tag) => tag.value === selectedTagName)}
           {#if activeTag}
             <button type="button" class="tag-manage-button" onclick={() => { editingTagId = entries.flatMap((entry) => entry.tags ?? []).find((tag) => tag.name.toLocaleLowerCase() === selectedTagName)?.id ?? ""; editingTagName = activeTag.label; }}>Переименовать</button>
             <button type="button" class="tag-manage-button danger" onclick={() => { const id = entries.flatMap((entry) => entry.tags ?? []).find((tag) => tag.name.toLocaleLowerCase() === selectedTagName)?.id; if (id) onDeleteTag(id); selectedTagName = "all"; }}>Удалить</button>

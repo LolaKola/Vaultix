@@ -5,6 +5,7 @@
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import VaultAccess from "$lib/features/auth/VaultAccess.svelte";
   import QuickAccess from "$lib/features/tray/QuickAccess.svelte";
+  import IconPicker from "$lib/features/vault/IconPicker.svelte";
   import Button from "$lib/components/ui/Button.svelte";
   import IconButton from "$lib/components/ui/IconButton.svelte";
   import Input from "$lib/components/ui/Input.svelte";
@@ -1268,11 +1269,7 @@
       <Input id="new-entry-website" name="website" autocomplete="url" type="text" bind:value={newWebsite} label="Веб-сайт / адрес" class="form-label" placeholder="https://example.com" maxLength={2048}/>
       <div class="entry-icon-picker">
         <span class="form-label">Иконка записи</span>
-        <div class="entry-icon-grid" role="group" aria-label="Выбор иконки">
-          {#each iconOptions as icon (icon)}
-            <button type="button" class={{ active: newIcon === icon }} aria-label={`Выбрать иконку ${icon}`} aria-pressed={newIcon === icon} onclick={() => newIcon = icon}>{icon}</button>
-          {/each}
-        </div>
+        <IconPicker value={newIcon} onChange={(icon) => newIcon = icon}/>
       </div>
       <Input id="new-entry-icon-url" name="iconUrl" autocomplete="url" type="url" bind:value={newIconUrl} label="URL собственной иконки (необязательно)" class="form-label" placeholder="https://example.com/icon.png" maxLength={2048}/>
       <p class="entry-icon-hint">Без собственного URL Vaultix попробует загрузить /favicon.ico с указанного сайта. Если файл недоступен, останется выбранный символ. Удалённый сайт получит обычный запрос на загрузку иконки; referrer не передаётся.</p>

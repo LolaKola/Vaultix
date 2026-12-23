@@ -69,9 +69,5 @@ pub async fn lock_vault(
 ) -> Result<VaultRuntimeStatusDto, String> {
     let manager = manager.inner().clone();
 
-    run_blocking(
-        move || manager.lock_vault(),
-        "заблокировать хранилище",
-    )
-    .await
+    run_blocking(move || manager.lock_vault(), "заблокировать хранилище").await
 }

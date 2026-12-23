@@ -15,8 +15,7 @@ pub fn run() -> tauri::Result<()> {
         .setup(|app| {
             let app_data_dir = app.path().app_data_dir()?;
 
-            let vault_manager =
-                vault::manager::VaultManager::initialize(app_data_dir)?;
+            let vault_manager = vault::manager::VaultManager::initialize(app_data_dir)?;
 
             app.manage(vault_manager);
 

@@ -40,10 +40,7 @@ pub(crate) fn derive_key(
     password: &str,
     salt: &[u8],
 ) -> Result<Zeroizing<[u8; DERIVED_KEY_LENGTH]>> {
-    ensure!(
-        !password.is_empty(),
-        "Мастер-пароль не может быть пустым"
-    );
+    ensure!(!password.is_empty(), "Мастер-пароль не может быть пустым");
 
     ensure!(
         password.len() <= MAX_PASSWORD_BYTES,
@@ -63,39 +60,23 @@ pub(crate) fn derive_key(
         PARALLELISM,
         Some(DERIVED_KEY_LENGTH),
     )
-    .map_err(|error| {
-        anyhow::anyhow!("Не удалось настроить параметры Argon2id: {error}")
-    })?;
+    .map_err(|error| anyhow::anyhow!("Не удалось настроить параметры Argon2id: {error}"))?;
 
-    let argon2 = Argon2::new(
-        Algorithm::Argon2id,
-        Version::V0x13,
-        params,
-    );
+    let argon2 = Argon2::new(Algorithm::Argon2id, Version::V0x13, params);
 
     // Результат хранится в Zeroizing и очищается при уничтожении.
     let mut derived_key = Zeroizing::new([0_u8; DERIVED_KEY_LENGTH]);
 
     argon2
-        .hash_password_into(
-            password.as_bytes(),
-            salt,
-            &mut *derived_key,
-        )
-        .map_err(|error| {
-            anyhow::anyhow!("Ошибка получения ключа Argon2id: {error}")
-        })?;
+        .hash_password_into(password.as_bytes(), salt, &mut *derived_key)
+        .map_err(|error| anyhow::anyhow!("Ошибка получения ключа Argon2id: {error}"))?;
 
     Ok(derived_key)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        DERIVED_KEY_LENGTH,
-        SALT_LENGTH,
-        validate_new_password,
-    };
+    use super::{DERIVED_KEY_LENGTH, SALT_LENGTH, validate_new_password};
 
     #[test]
     fn new_master_password_requires_twelve_characters() {

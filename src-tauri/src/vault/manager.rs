@@ -1,40 +1,22 @@
 use std::{
     path::PathBuf,
-    sync::{
-        Arc,
-        Mutex,
-        MutexGuard,
-    },
-    time::{
-        SystemTime,
-        UNIX_EPOCH,
-    },
+    sync::{Arc, Mutex, MutexGuard},
+    time::{SystemTime, UNIX_EPOCH},
 };
 
 use anyhow::{Context, Result, ensure};
 use zeroize::Zeroizing;
 
 use crate::{
-    core::dto::{
-        CreateVaultRequestDto,
-        UnlockVaultRequestDto,
-        VaultRuntimeStatusDto,
-    },
+    core::dto::{CreateVaultRequestDto, UnlockVaultRequestDto, VaultRuntimeStatusDto},
     security::{
         crypto,
-        key_derivation::{
-            self,
-            DERIVED_KEY_LENGTH,
-            SALT_LENGTH,
-        },
+        key_derivation::{self, DERIVED_KEY_LENGTH, SALT_LENGTH},
     },
 };
 
 use super::{
-    models::{
-        VaultMetadata,
-        VaultStorageState,
-    },
+    models::{VaultMetadata, VaultStorageState},
     repository::VaultRepository,
 };
 
@@ -42,19 +24,15 @@ const VAULT_FORMAT_VERSION: i64 = 1;
 
 /// Данные, которые используются для проверки мастер-пароля.
 /// Они не содержат пользовательских данных.
-const KEY_CHECK_MARKER: &[u8] =
-    b"Vaultix master-key verification v1";
+const KEY_CHECK_MARKER: &[u8] = b"Vaultix master-key verification v1";
 
-const WRAPPED_MASTER_KEY_AAD: &[u8] =
-    b"vaultix:wrapped-master-key:v1";
+const WRAPPED_MASTER_KEY_AAD: &[u8] = b"vaultix:wrapped-master-key:v1";
 
-const KEY_CHECK_AAD: &[u8] =
-    b"vaultix:key-check:v1";
+const KEY_CHECK_AAD: &[u8] = b"vaultix:key-check:v1";
 
 /// Параметры KDF фиксированы версией формата Vault.
 /// Мы не принимаем произвольные параметры Argon2 из SQLite.
-const KDF_PARAMETERS: &[u8] =
-    b"argon2id-v19;m=47104;t=1;p=1;out=32";
+const KDF_PARAMETERS: &[u8] = b"argon2id-v19;m=47104;t=1;p=1;out=32";
 
 /// Ключ сессии хранится только в памяти процесса.
 struct VaultSession {
@@ -63,9 +41,7 @@ struct VaultSession {
 
 impl Default for VaultSession {
     fn default() -> Self {
-        Self {
-            master_key: None,
-        }
+        Self { master_key: None }
     }
 }
 
@@ -92,18 +68,11 @@ impl VaultManager {
     fn lock_session(&self) -> Result<MutexGuard<'_, VaultSession>> {
         self.session
             .lock()
-            .map_err(|_| {
-                anyhow::anyhow!(
-                    "Состояние безопасности Vaultix повреждено"
-                )
-            })
+            .map_err(|_| anyhow::anyhow!("Состояние безопасности Vaultix повреждено"))
     }
 
     /// Создаём новый Vault и сразу открываем его в текущей сессии.
-    pub fn create_vault(
-        &self,
-        request: CreateVaultRequestDto,
-    ) -> Result<VaultRuntimeStatusDto> {
+    pub fn create_vault(&self, request: CreateVaultRequestDto) -> Result<VaultRuntimeStatusDto> {
         let CreateVaultRequestDto {
             master_password,
             confirm_master_password,
@@ -126,51 +95,32 @@ impl VaultManager {
 
         let current_state = self.repository.read_state()?;
 
-        ensure!(
-            !current_state.vault_exists,
-            "Хранилище уже существует"
-        );
+        ensure!(!current_state.vault_exists, "Хранилище уже существует");
 
         // Генерируем уникальную соль для Argon2id.
         let mut salt = [0_u8; SALT_LENGTH];
 
         getrandom::fill(&mut salt).map_err(|error| {
-            anyhow::anyhow!(
-                "Не удалось получить криптографическую случайность для соли: {error}"
-            )
+            anyhow::anyhow!("Не удалось получить криптографическую случайность для соли: {error}")
         })?;
 
         // Получаем ключ шифрования из мастер-пароля.
-        let derived_key = key_derivation::derive_key(
-            password,
-            &salt,
-        )?;
+        let derived_key = key_derivation::derive_key(password, &salt)?;
 
         // Создаём независимый случайный Master Key.
         // Он будет использоваться для защиты содержимого Vault.
-        let mut master_key =
-            Zeroizing::new([0_u8; DERIVED_KEY_LENGTH]);
+        let mut master_key = Zeroizing::new([0_u8; DERIVED_KEY_LENGTH]);
 
-        getrandom::fill(&mut master_key[..]).map_err(|error| {
-            anyhow::anyhow!(
-                "Не удалось создать Master Key: {error}"
-            )
-        })?;
+        getrandom::fill(&mut master_key[..])
+            .map_err(|error| anyhow::anyhow!("Не удалось создать Master Key: {error}"))?;
 
         // Оборачиваем Master Key ключом, полученным через Argon2id.
-        let wrapped_master_key = crypto::encrypt(
-            &*derived_key,
-            &master_key[..],
-            WRAPPED_MASTER_KEY_AAD,
-        )?;
+        let wrapped_master_key =
+            crypto::encrypt(&*derived_key, &master_key[..], WRAPPED_MASTER_KEY_AAD)?;
 
         // Создаём отдельный криптографический маркер.
         // При разблокировке он докажет, что Master Key правильный.
-        let key_check = crypto::encrypt(
-            &*master_key,
-            KEY_CHECK_MARKER,
-            KEY_CHECK_AAD,
-        )?;
+        let key_check = crypto::encrypt(&*master_key, KEY_CHECK_MARKER, KEY_CHECK_AAD)?;
 
         let timestamp = current_unix_timestamp()?;
 
@@ -196,25 +146,14 @@ impl VaultManager {
     }
 
     /// Разблокируем существующий Vault мастер-паролем.
-    pub fn unlock_vault(
-        &self,
-        request: UnlockVaultRequestDto,
-    ) -> Result<VaultRuntimeStatusDto> {
-        let UnlockVaultRequestDto {
-            master_password,
-        } = request;
+    pub fn unlock_vault(&self, request: UnlockVaultRequestDto) -> Result<VaultRuntimeStatusDto> {
+        let UnlockVaultRequestDto { master_password } = request;
 
         let password = master_password.expose_secret();
 
-        ensure!(
-            !password.is_empty(),
-            "Введите мастер-пароль"
-        );
+        ensure!(!password.is_empty(), "Введите мастер-пароль");
 
-        ensure!(
-            password.len() <= 1024,
-            "Мастер-пароль слишком длинный"
-        );
+        ensure!(password.len() <= 1024, "Мастер-пароль слишком длинный");
 
         ensure!(
             self.lock_session()?.master_key.is_none(),
@@ -229,10 +168,7 @@ impl VaultManager {
         validate_metadata(&metadata)?;
 
         // Параметры Argon2id проверены до выполнения дорогого KDF.
-        let derived_key = key_derivation::derive_key(
-            password,
-            &metadata.kdf_salt,
-        )?;
+        let derived_key = key_derivation::derive_key(password, &metadata.kdf_salt)?;
 
         // Если пароль неверный, аутентификация конверта не пройдёт.
         // Пользователь получает единое сообщение без раскрытия деталей.
@@ -241,35 +177,20 @@ impl VaultManager {
             &metadata.wrapped_master_key,
             WRAPPED_MASTER_KEY_AAD,
         )
-        .map_err(|_| {
-            anyhow::anyhow!(
-                "Неверный мастер-пароль или повреждённое хранилище"
-            )
-        })?;
+        .map_err(|_| anyhow::anyhow!("Неверный мастер-пароль или повреждённое хранилище"))?;
 
         ensure!(
             unwrapped_master_key.len() == DERIVED_KEY_LENGTH,
             "Неверный мастер-пароль или повреждённое хранилище"
         );
 
-        let mut master_key =
-            Zeroizing::new([0_u8; DERIVED_KEY_LENGTH]);
+        let mut master_key = Zeroizing::new([0_u8; DERIVED_KEY_LENGTH]);
 
-        master_key.copy_from_slice(
-            unwrapped_master_key.as_slice(),
-        );
+        master_key.copy_from_slice(unwrapped_master_key.as_slice());
 
         // Дополнительно проверяем Master Key независимым маркером.
-        let key_check = crypto::decrypt(
-            &*master_key,
-            &metadata.key_check,
-            KEY_CHECK_AAD,
-        )
-        .map_err(|_| {
-            anyhow::anyhow!(
-                "Неверный мастер-пароль или повреждённое хранилище"
-            )
-        })?;
+        let key_check = crypto::decrypt(&*master_key, &metadata.key_check, KEY_CHECK_AAD)
+            .map_err(|_| anyhow::anyhow!("Неверный мастер-пароль или повреждённое хранилище"))?;
 
         ensure!(
             key_check.as_slice() == KEY_CHECK_MARKER,
@@ -293,15 +214,9 @@ impl VaultManager {
     pub fn read_runtime_status(&self) -> Result<VaultRuntimeStatusDto> {
         let storage_state = self.repository.read_state()?;
 
-        let unlocked = self
-            .lock_session()?
-            .master_key
-            .is_some();
+        let unlocked = self.lock_session()?.master_key.is_some();
 
-        Ok(build_status(
-            storage_state,
-            unlocked,
-        ))
+        Ok(build_status(storage_state, unlocked))
     }
 }
 
@@ -324,23 +239,18 @@ fn validate_metadata(metadata: &VaultMetadata) -> Result<()> {
 
     ensure!(
         metadata.wrapped_master_key.len()
-            == crypto::NONCE_LENGTH
-                + DERIVED_KEY_LENGTH
-                + crypto::AUTH_TAG_LENGTH,
+            == crypto::NONCE_LENGTH + DERIVED_KEY_LENGTH + crypto::AUTH_TAG_LENGTH,
         "Некорректная длина зашифрованного Master Key"
     );
 
     ensure!(
         metadata.key_check.len()
-            == crypto::NONCE_LENGTH
-                + KEY_CHECK_MARKER.len()
-                + crypto::AUTH_TAG_LENGTH,
+            == crypto::NONCE_LENGTH + KEY_CHECK_MARKER.len() + crypto::AUTH_TAG_LENGTH,
         "Некорректная длина контрольного маркера Vault"
     );
 
     ensure!(
-        metadata.created_at > 0
-            && metadata.updated_at >= metadata.created_at,
+        metadata.created_at > 0 && metadata.updated_at >= metadata.created_at,
         "Некорректные временные метки Vault"
     );
 
@@ -353,15 +263,11 @@ fn current_unix_timestamp() -> Result<i64> {
         .duration_since(UNIX_EPOCH)
         .context("Системное время меньше Unix Epoch")?;
 
-    i64::try_from(duration.as_secs())
-        .context("Системное время выходит за поддерживаемый диапазон")
+    i64::try_from(duration.as_secs()).context("Системное время выходит за поддерживаемый диапазон")
 }
 
 /// Собираем статус отдельно, чтобы его можно было проверять тестами.
-fn build_status(
-    storage_state: VaultStorageState,
-    unlocked: bool,
-) -> VaultRuntimeStatusDto {
+fn build_status(storage_state: VaultStorageState, unlocked: bool) -> VaultRuntimeStatusDto {
     VaultRuntimeStatusDto {
         exists: storage_state.vault_exists,
         unlocked,
@@ -373,19 +279,13 @@ fn build_status(
 mod tests {
     use std::{
         path::PathBuf,
-        sync::atomic::{
-            AtomicU64,
-            Ordering,
-        },
+        sync::atomic::{AtomicU64, Ordering},
     };
 
     use anyhow::Result;
 
     use crate::{
-        core::dto::{
-            CreateVaultRequestDto,
-            UnlockVaultRequestDto,
-        },
+        core::dto::{CreateVaultRequestDto, UnlockVaultRequestDto},
         security::secure_memory::SecretString,
     };
 
@@ -407,10 +307,8 @@ mod tests {
 
         let id = COUNTER.fetch_add(1, Ordering::Relaxed);
 
-        let path = std::env::temp_dir().join(format!(
-            "vaultix-vault-test-{}-{id}",
-            std::process::id()
-        ));
+        let path =
+            std::env::temp_dir().join(format!("vaultix-vault-test-{}-{id}", std::process::id()));
 
         std::fs::create_dir_all(&path)?;
 
@@ -430,9 +328,7 @@ mod tests {
     fn vault_can_be_created_unlocked_locked_and_reopened() -> Result<()> {
         let directory = create_test_directory()?;
 
-        let manager = VaultManager::initialize(
-            directory.path.clone(),
-        )?;
+        let manager = VaultManager::initialize(directory.path.clone())?;
 
         // Создаём Vault и сразу получаем открытую сессию.
         let created = manager.create_vault(create_request())?;
@@ -448,42 +344,24 @@ mod tests {
         assert!(!locked.unlocked);
 
         // Проверяем, что неверный пароль не открывает Vault.
-        let wrong_password_manager = VaultManager::initialize(
-            directory.path.clone(),
-        )?;
+        let wrong_password_manager = VaultManager::initialize(directory.path.clone())?;
 
         let wrong_password = UnlockVaultRequestDto {
-            master_password: SecretString::new(
-                "incorrect password 123".to_owned(),
-            ),
+            master_password: SecretString::new("incorrect password 123".to_owned()),
         };
 
-        assert!(
-            wrong_password_manager
-                .unlock_vault(wrong_password)
-                .is_err()
-        );
+        assert!(wrong_password_manager.unlock_vault(wrong_password).is_err());
 
-        assert!(
-            !wrong_password_manager
-                .read_runtime_status()?
-                .unlocked
-        );
+        assert!(!wrong_password_manager.read_runtime_status()?.unlocked);
 
         // Проверяем восстановление доступа после повторной инициализации Manager.
-        let reopened_manager = VaultManager::initialize(
-            directory.path.clone(),
-        )?;
+        let reopened_manager = VaultManager::initialize(directory.path.clone())?;
 
         let correct_password = UnlockVaultRequestDto {
-            master_password: SecretString::new(
-                "Correct horse battery staple 42!".to_owned(),
-            ),
+            master_password: SecretString::new("Correct horse battery staple 42!".to_owned()),
         };
 
-        let unlocked = reopened_manager.unlock_vault(
-            correct_password,
-        )?;
+        let unlocked = reopened_manager.unlock_vault(correct_password)?;
 
         assert!(unlocked.exists);
         assert!(unlocked.unlocked);
@@ -499,17 +377,11 @@ mod tests {
     fn vault_creation_rejects_mismatched_passwords() -> Result<()> {
         let directory = create_test_directory()?;
 
-        let manager = VaultManager::initialize(
-            directory.path,
-        )?;
+        let manager = VaultManager::initialize(directory.path)?;
 
         let request = CreateVaultRequestDto {
-            master_password: SecretString::new(
-                "Correct horse battery staple".to_owned(),
-            ),
-            confirm_master_password: SecretString::new(
-                "Different password".to_owned(),
-            ),
+            master_password: SecretString::new("Correct horse battery staple".to_owned()),
+            confirm_master_password: SecretString::new("Different password".to_owned()),
         };
 
         assert!(manager.create_vault(request).is_err());

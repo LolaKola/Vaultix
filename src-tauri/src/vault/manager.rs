@@ -543,9 +543,12 @@ impl VaultManager {
         let master_key = self.active_master_key()?;
         let categories = self.repository.list_categories()?;
         let mut source_name = None;
+        // to_lowercase корректно сопоставляет кириллицу; eq_ignore_ascii_case
+        // обрабатывает только ASCII и ошибочно отклоняет, например, «личные».
+        let normalized_destination = destination.to_lowercase();
         let mut destination_name = ["Работа", "Личные", "Игры", "Социальные"]
             .iter()
-            .find(|name| name.eq_ignore_ascii_case(&destination))
+            .find(|name| name.to_lowercase() == normalized_destination)
             .map(|name| (*name).to_owned());
 
         for encrypted in categories {

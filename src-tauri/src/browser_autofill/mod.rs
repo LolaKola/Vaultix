@@ -16,7 +16,7 @@ pub use protocol::{
 };
 
 pub mod service;
-pub use token::BrowserIpcToken;
 pub use service::{
     AuthenticatedIpcSession, authenticate_ipc_session, dispatch_authenticated_request,
 };
+pub use token::BrowserIpcToken;

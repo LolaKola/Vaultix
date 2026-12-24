@@ -33,8 +33,7 @@ impl BrowserIpcToken {
         }
 
         let mut generated = Zeroizing::new([0_u8; 32]);
-        getrandom::fill(generated.as_mut())
-            .context("Не удалось создать случайный IPC token")?;
+        getrandom::fill(generated.as_mut()).context("Не удалось создать случайный IPC token")?;
         let encoded = protect_token(&generated)?;
         if create_token_file(&path, &encoded)? {
             Ok(Self { value: generated })
@@ -53,8 +52,8 @@ impl BrowserIpcToken {
 
 fn prepare_private_directory(directory: &Path) -> Result<()> {
     fs::create_dir_all(directory).context("Не удалось создать каталог Browser Autofill")?;
-    let metadata = fs::symlink_metadata(directory)
-        .context("Не удалось проверить каталог Browser Autofill")?;
+    let metadata =
+        fs::symlink_metadata(directory).context("Не удалось проверить каталог Browser Autofill")?;
     ensure!(
         metadata.is_dir() && !metadata.file_type().is_symlink(),
         "Каталог Browser Autofill не должен быть ссылкой или файлом"
@@ -267,12 +266,12 @@ mod tests {
     #[test]
     fn token_is_persistent_and_stable_between_loads() {
         let directory = test_directory();
-        let first = BrowserIpcToken::load_or_create(&directory)
-            .expect("first token must be created");
+        let first =
+            BrowserIpcToken::load_or_create(&directory).expect("first token must be created");
         let first_bytes = first.with_token(|token| *token);
 
-        let second = BrowserIpcToken::load_or_create(&directory)
-            .expect("existing token must be loaded");
+        let second =
+            BrowserIpcToken::load_or_create(&directory).expect("existing token must be loaded");
         let second_bytes = second.with_token(|token| *token);
 
         assert_eq!(first_bytes, second_bytes);
@@ -285,8 +284,8 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
 
         let directory = test_directory();
-        let _token = BrowserIpcToken::load_or_create(&directory)
-            .expect("token must be created");
+        let _token =
+            BrowserIpcToken::load_or_create(&directory).expect("token must be created");
         let token_path = directory.join("browser-autofill").join("ipc.token");
         let metadata = fs::metadata(token_path).expect("token file must exist");
         assert_eq!(metadata.permissions().mode() & 0o777, 0o600);

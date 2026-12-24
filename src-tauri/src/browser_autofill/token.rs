@@ -33,7 +33,9 @@ impl BrowserIpcToken {
         }
 
         let mut generated = Zeroizing::new([0_u8; 32]);
-        getrandom::fill(generated.as_mut()).map_err(|error| {\n            anyhow::anyhow!("Не удалось создать случайный IPC token: {error}")\n        })?;
+        getrandom::fill(generated.as_mut()).map_err(|error| {
+            anyhow::anyhow!("Не удалось создать случайный IPC token: {error}")
+        })?;
         let encoded = protect_token(&generated)?;
         if create_token_file(&path, &encoded)? {
             Ok(Self { value: generated })

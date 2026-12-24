@@ -16,7 +16,9 @@ pub fn run() -> tauri::Result<()> {
         // При повреждённой или несовместимой схеме приложение не продолжает работу.
         .setup(|app| {
             let app_data_dir = app.path().app_data_dir()?;
-            let vault_manager = vault::manager::VaultManager::initialize(app_data_dir)?;
+            let vault_manager = vault::manager::VaultManager::initialize(app_data_dir.clone())?;
+            // Создаём per-install token до запуска IPC-транспорта; секрет не передаётся в WebView.
+            let browser_ipc_token = browser_autofill::BrowserIpcToken::load_or_create(&app_data_dir)?;
             let clipboard = services::clipboard::ClipboardProtection::default();
 
             // Rust monitor блокирует сессию и очищает clipboard даже при приостановленном WebView.
@@ -29,6 +31,7 @@ pub fn run() -> tauri::Result<()> {
             })?;
 
             app.manage(vault_manager);
+            app.manage(browser_ipc_token);
             app.manage(clipboard);
 
             // System Tray доступен на Desktop-сборках; мобильные targets не импортируют tray API.

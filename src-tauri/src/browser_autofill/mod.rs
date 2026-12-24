@@ -5,6 +5,7 @@
 
 mod origin;
 mod protocol;
+pub mod token;
 
 pub use origin::{BrowserOrigin, parse_browser_origin, website_matches_origin};
 pub use protocol::{
@@ -15,6 +16,7 @@ pub use protocol::{
 };
 
 pub mod service;
+pub use token::BrowserIpcToken;
 pub use service::{
     AuthenticatedIpcSession, authenticate_ipc_session, dispatch_authenticated_request,
 };

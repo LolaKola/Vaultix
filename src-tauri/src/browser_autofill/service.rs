@@ -8,8 +8,8 @@ use anyhow::Result;
 
 use crate::{
     browser_autofill::{
-        ClientHello, ClientProof, IpcErrorCode, IpcOperation, IpcRequest, IpcResponse, IpcResult,
-        IpcSessionGuard, IPC_PROTOCOL_VERSION, ServerChallenge, verify_client_proof,
+        ClientHello, ClientProof, IPC_PROTOCOL_VERSION, IpcErrorCode, IpcOperation, IpcRequest,
+        IpcResponse, IpcResult, IpcSessionGuard, ServerChallenge, verify_client_proof,
     },
     vault::manager::VaultManager,
 };

@@ -111,6 +111,11 @@ impl IpcSessionGuard {
         self.accepted_requests += 1;
         Ok(())
     }
+
+    /// Позволяет transport вернуть отдельный код rate-limit до регистрации запроса.
+    pub fn is_at_capacity(&self) -> bool {
+        self.accepted_requests >= MAX_IPC_REQUESTS_PER_CONNECTION
+    }
 }
 
 /// Создаём случайный nonce с помощью криптографического генератора ОС.

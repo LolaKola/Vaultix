@@ -10,7 +10,11 @@ pub use origin::{BrowserOrigin, parse_browser_origin, website_matches_origin};
 pub use protocol::{
     ClientHello, ClientProof, IPC_PROTOCOL_VERSION, IpcErrorCode, IpcOperation, IpcRequest,
     IpcResponse, IpcResult, IpcSessionGuard, MAX_IPC_MESSAGE_BYTES,
-    MAX_IPC_REQUESTS_PER_CONNECTION,
-    ServerChallenge, create_client_hello, create_client_proof, create_server_challenge,
-    decode_request, validate_request, verify_client_proof,
+    MAX_IPC_REQUESTS_PER_CONNECTION, ServerChallenge, create_client_hello, create_client_proof,
+    create_server_challenge, decode_request, validate_request, verify_client_proof,
+};
+
+pub mod service;
+pub use service::{
+    AuthenticatedIpcSession, authenticate_ipc_session, dispatch_authenticated_request,
 };

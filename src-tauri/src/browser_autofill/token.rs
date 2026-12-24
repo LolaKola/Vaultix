@@ -284,8 +284,7 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
 
         let directory = test_directory();
-        let _token =
-            BrowserIpcToken::load_or_create(&directory).expect("token must be created");
+        let _token = BrowserIpcToken::load_or_create(&directory).expect("token must be created");
         let token_path = directory.join("browser-autofill").join("ipc.token");
         let metadata = fs::metadata(token_path).expect("token file must exist");
         assert_eq!(metadata.permissions().mode() & 0o777, 0o600);

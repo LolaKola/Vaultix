@@ -9,10 +9,11 @@ use chacha20poly1305::{
     aead::{Aead, KeyInit, Payload},
 };
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use zeroize::Zeroizing;
 
-use crate::core::dto::CredentialSummaryDto;
 use super::parse_browser_origin;
+use crate::core::dto::CredentialSummaryDto;
 
 /// Версия контракта; несовместимые версии отклоняются до обработки запроса.
 pub const IPC_PROTOCOL_VERSION: u16 = 1;
@@ -84,6 +85,32 @@ pub enum IpcErrorCode {
     InvalidRequest,
     RateLimited,
     Internal,
+}
+
+/// Состояние лимитов одного аутентифицированного IPC-соединения.
+/// Хранит не более MAX_IPC_REQUESTS_PER_CONNECTION идентификаторов.
+#[derive(Debug, Default)]
+pub struct IpcSessionGuard {
+    accepted_requests: u16,
+    request_ids: HashSet<String>,
+}
+
+impl IpcSessionGuard {
+    /// Проверяем запрос, запрещаем повтор request_id и ограничиваем число операций.
+    pub fn register_request(&mut self, request: &IpcRequest) -> Result<()> {
+        validate_request(request)?;
+        ensure!(
+            self.accepted_requests < MAX_IPC_REQUESTS_PER_CONNECTION,
+            "Превышен лимит IPC-запросов на соединение"
+        );
+        ensure!(
+            self.request_ids.insert(request.request_id.clone()),
+            "Повторный IPC request_id"
+        );
+
+        self.accepted_requests += 1;
+        Ok(())
+    }
 }
 
 /// Создаём случайный nonce с помощью криптографического генератора ОС.
@@ -225,7 +252,9 @@ pub fn verify_client_proof(
         && plaintext
             .iter()
             .zip(expected.iter())
-            .fold(0_u8, |difference, (left, right)| difference | (left ^ right))
+            .fold(0_u8, |difference, (left, right)| {
+                difference | (left ^ right)
+            })
             == 0;
 
     ensure!(matches, "IPC-аутентификация не пройдена");
@@ -235,17 +264,52 @@ pub fn verify_client_proof(
 #[cfg(test)]
 mod tests {
     use super::{
-        IPC_PROTOCOL_VERSION, IpcOperation, IpcRequest, create_client_hello,
+        IPC_PROTOCOL_VERSION, IpcOperation, IpcRequest, IpcSessionGuard, create_client_hello,
         create_client_proof, create_server_challenge, decode_request, validate_request,
         verify_client_proof,
     };
 
     #[test]
+    fn session_guard_rejects_duplicate_ids_and_enforces_request_quota() {
+        let mut guard = IpcSessionGuard::default();
+
+        for index in 0..super::MAX_IPC_REQUESTS_PER_CONNECTION {
+            let request = IpcRequest {
+                protocol_version: IPC_PROTOCOL_VERSION,
+                request_id: format!("req-{index}"),
+                operation: IpcOperation::ListCandidates {
+                    origin: "https://example.test".to_owned(),
+                },
+            };
+            assert!(guard.register_request(&request).is_ok());
+        }
+
+        let overflow = IpcRequest {
+            protocol_version: IPC_PROTOCOL_VERSION,
+            request_id: "req-overflow".to_owned(),
+            operation: IpcOperation::ListCandidates {
+                origin: "https://example.test".to_owned(),
+            },
+        };
+        assert!(guard.register_request(&overflow).is_err());
+
+        let mut duplicate_guard = IpcSessionGuard::default();
+        let duplicate = IpcRequest {
+            protocol_version: IPC_PROTOCOL_VERSION,
+            request_id: "req-duplicate".to_owned(),
+            operation: IpcOperation::ListCandidates {
+                origin: "https://example.test".to_owned(),
+            },
+        };
+        assert!(duplicate_guard.register_request(&duplicate).is_ok());
+        assert!(duplicate_guard.register_request(&duplicate).is_err());
+    }
+
+    #[test]
     fn challenge_response_is_bound_to_both_nonces() {
         let token = [7_u8; 32];
         let hello = create_client_hello().expect("client nonce must be generated");
-        let challenge =
-            create_server_challenge(&hello).expect("server nonce must be generated");
+        let challenge = create_server_challenge(&hello).expect("server nonce must be generated");
         let proof =
             create_client_proof(&token, &hello, &challenge).expect("proof creation must succeed");
 
@@ -298,8 +362,7 @@ mod tests {
     fn proof_rejects_modified_ciphertext() {
         let token = [1_u8; 32];
         let hello = create_client_hello().expect("client nonce must be generated");
-        let challenge =
-            create_server_challenge(&hello).expect("server nonce must be generated");
+        let challenge = create_server_challenge(&hello).expect("server nonce must be generated");
         let mut proof =
             create_client_proof(&token, &hello, &challenge).expect("proof creation must succeed");
         proof.ciphertext[0] ^= 0x80;
